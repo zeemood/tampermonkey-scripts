@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         超格教育字幕调整按钮
 // @namespace    http://tampermonkey.net/
-// @version      2026-11-30.1
+// @version      2026-11-30.2
 // @description  超格教育网页播放器字幕大小调整 + 底部居中半透明底色 + 倍速下拉控制（挂在原父容器下，兼容双窗口）
 // @author       You
 // @match        https://chaogejiaoyu.com/course/room/*
@@ -210,8 +210,16 @@
         localStorage.setItem('subtitlePlaybackRate', String(speed));
     });
 
-    // 隐藏 / 禁用原播放器倍速按钮
+    // 隐藏整个原倍速控件 div.rate.speed（避免 hover 仍弹出 li）
     function disableOriginalSpeedUI() {
+        const rateSpeeds = querySelectorAllDeep('div.rate.speed');
+        rateSpeeds.forEach(el => {
+            el.style.display = 'none';
+            el.style.visibility = 'hidden';
+            el.style.pointerEvents = 'none';
+        });
+
+        // 再保险藏一下内部元素
         const btns = querySelectorAllDeep('.speed-btn');
         btns.forEach(btn => {
             btn.style.display = 'none';
@@ -221,6 +229,7 @@
         const boxes = querySelectorAllDeep('.speed-box');
         boxes.forEach(box => {
             box.style.display = 'none';
+            box.style.visibility = 'hidden';
         });
     }
 

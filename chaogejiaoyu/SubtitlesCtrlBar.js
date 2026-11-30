@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         超格教育字幕调整按钮
 // @namespace    http://tampermonkey.net/
-// @version      2026-11-26.3
-// @description  超格教育网页播放器字幕大小调整 + 底部居中半透明底色 + 倍速下拉控制（挂在 div.ppt 下，兼容原字幕开关）
+// @version      2026-11-30.1
+// @description  超格教育网页播放器字幕大小调整 + 底部居中半透明底色 + 倍速下拉控制（挂在原父容器下，兼容双窗口）
 // @author       You
 // @match        https://chaogejiaoyu.com/course/room/*
 // @icon         https://www.google.com/s2/favicons?sz=64&domain=chaogejiaoyu.com
@@ -15,7 +15,6 @@
     if (document.getElementById('font-control-bar')) return;
 
     const SELECTOR = 'div.subtitles';
-    const PPT_SELECTOR = 'div.ppt';
 
     // 倍速选项
     const SPEED_OPTIONS = [0.75, 1, 1.25, 1.5, 1.75, 2, 2.5, 3];
@@ -103,7 +102,6 @@
 
     bar.addEventListener('mousedown', function (e) {
         if (e.button !== 0) return;
-        // 点到 select 时不拖拽
         if (e.target.tagName === 'SELECT' || e.target.tagName === 'OPTION') return;
 
         isDragging = true;
@@ -175,19 +173,11 @@
         return querySelectorAllDeep(SELECTOR);
     }
 
-    function findPptContainer() {
-        const switched = querySelectorAllDeep('div.ppt.switch');
-        if (switched.length > 0) return switched[0];
-        const normal = querySelectorAllDeep(PPT_SELECTOR);
-        return normal.length > 0 ? normal[0] : null;
-    }
-
     // ==================== 倍速控制 ====================
     function setPlaybackRate(speed) {
         desiredSpeed = speed;
         let ok = false;
 
-        // 优先原播放器 API
         if (window.$ && $.DW && typeof $.DW.playbackRate === 'function') {
             try {
                 $.DW.playbackRate(speed);
@@ -195,7 +185,6 @@
             } catch (e) {}
         }
 
-        // 直接改 video（兜底）
         const videos = querySelectorAllDeep('video');
         videos.forEach(v => {
             try {
@@ -268,7 +257,6 @@
         const saved = parseFloat(localStorage.getItem('subtitlePlaybackRate'));
         if (saved && !isNaN(saved)) {
             desiredSpeed = saved;
-            // 如果不在选项里，临时加进去
             if (!SPEED_OPTIONS.includes(saved)) {
                 const opt = document.createElement('option');
                 opt.value = saved;
@@ -291,13 +279,12 @@
         }, 3000);
     })();
 
-    // 定期维护
     setInterval(() => {
         hookVideoRateKeep();
         disableOriginalSpeedUI();
     }, 5000);
 
-    // ==================== 包装字幕 + 样式 ====================
+    // ==================== 包装字幕 + 样式（挂在原父容器下） ====================
     let currentSubtitleEl = null;
     let contentObserver = null;
 
@@ -344,28 +331,26 @@
         if (nodes.length === 0) return false;
 
         const el = nodes[0];
-        const ppt = findPptContainer();
-        if (!ppt) return false;
 
-        if (el.parentElement &&
-            el.parentElement.classList.contains('subtitle-wrapper') &&
-            el.parentElement.parentElement === ppt) {
+        // 已经正确包装过
+        if (el.parentElement && el.parentElement.classList.contains('subtitle-wrapper')) {
             applySubtitleStyle(el);
             setupContentObserver(el);
             return true;
         }
 
-        const oldWrappers = ppt.querySelectorAll('.subtitle-wrapper');
-        oldWrappers.forEach(w => {
-            if (w !== el.parentElement) w.remove();
-        });
+        const originalParent = el.parentElement;
+        if (!originalParent) return false;
 
-        let wrapper = el.parentElement;
-        if (!wrapper || !wrapper.classList.contains('subtitle-wrapper')) {
-            wrapper = document.createElement('div');
-            wrapper.className = 'subtitle-wrapper';
+        // 确保原父容器可以作为定位参考
+        const parentPos = getComputedStyle(originalParent).position;
+        if (parentPos === 'static') {
+            originalParent.style.position = 'relative';
         }
 
+        // 创建 wrapper，插在原父容器下、字幕原来的位置
+        const wrapper = document.createElement('div');
+        wrapper.className = 'subtitle-wrapper';
         Object.assign(wrapper.style, {
             position: 'absolute',
             left: '0',
@@ -379,13 +364,9 @@
             zIndex: '1'
         });
 
-        if (wrapper.parentElement !== ppt) {
-            ppt.appendChild(wrapper);
-        }
-
-        if (el.parentElement !== wrapper) {
-            wrapper.appendChild(el);
-        }
+        // 把 wrapper 插到字幕原来的位置，再把字幕移进 wrapper
+        originalParent.insertBefore(wrapper, el);
+        wrapper.appendChild(el);
 
         applySubtitleStyle(el);
         setupContentObserver(el);

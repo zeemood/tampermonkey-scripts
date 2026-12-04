@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         粉笔网 - 练习结束后复制题目
 // @namespace    http://tampermonkey.net/
-// @version      2026-12-04
-// @description  在粉笔练习结束后添加复制题目按钮，复制题干+选项
+// @version      2026-12-04.1
+// @description  在粉笔练习结束后添加复制题目按钮，复制题干+选项，方便发给ai
 // @author       You
 // @match        https://spa.fenbi.com/ti/exam/solution/*
 // @icon         https://www.google.com/s2/favicons?sz=64&domain=fenbi.com

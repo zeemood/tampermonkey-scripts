@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         粉笔网 - 练习结束后复制题目
 // @namespace    http://tampermonkey.net/
-// @version      2026-12-05
+// @version      2026-12-05.1
 // @description  在粉笔练习结束后添加复制题目按钮，复制题干+选项
 // @author       You
 // @match        https://spa.fenbi.com/ti/exam/solution/*
@@ -26,15 +26,16 @@
         li.className = 'tool copy-question-btn';
         li.style.cursor = 'pointer';
 
-        // 纯填充复制图标（与官方风格一致）
+        // 使用你提供的复制图标 + 官方外框
         li.innerHTML = `
             <svg _ngcontent-ng-c2527607399="" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="28.3633" height="28.3635" viewBox="0 0 28.3633 28.3635" class="tool-icon">
                 <path _ngcontent-ng-c2527607399="" d="M5.909 1.182a4.727 4.727 0 0 0-4.727 4.727v16.545a4.727 4.727 0 0 0 4.727 4.728h16.545a4.727 4.727 0 0 0 4.728-4.728V5.91a4.727 4.727 0 0 0-4.728-4.727z" fill-rule="nonzero" class="fill-1"></path>
                 <path _ngcontent-ng-c2527607399="" d="M0 5.909a5.91 5.91 0 0 1 5.909-5.91h16.545a5.91 5.91 0 0 1 5.91 5.91v16.545a5.91 5.91 0 0 1-5.91 5.91H5.91A5.91 5.91 0 0 1 0 22.454zm5.909-4.727a4.727 4.727 0 0 0-4.727 4.727v16.545a4.727 4.727 0 0 0 4.727 4.728h16.545a4.727 4.727 0 0 0 4.728-4.728V5.91a4.727 4.727 0 0 0-4.728-4.727z" fill-rule="nonzero" class="fill-2"></path>
                 
-                <!-- 纯填充复制图标 -->
-                <path _ngcontent-ng-c2527607399="" d="M10.8 9.2h7.2a1.1 1.1 0 0 1 1.1 1.1v8.6a1.1 1.1 0 0 1-1.1 1.1h-7.2a1.1 1.1 0 0 1-1.1-1.1v-8.6a1.1 1.1 0 0 1 1.1-1.1z" class="fill-3"></path>
-                <path _ngcontent-ng-c2527607399="" d="M9.1 11.5V8.3a1.1 1.1 0 0 1 1.1-1.1h6.5" fill="none" stroke-width="1.6" stroke-linecap="round" class="fill-3" style="stroke: currentColor;"></path>
+                <!-- 你提供的复制图标（已缩放适配） -->
+                <g transform="translate(5.5, 5.5) scale(0.017)">
+                    <path _ngcontent-ng-c2527607399="" d="M682.666667 341.333333h128v469.333334H341.333333v-128H213.333333V213.333333h469.333334v128z m0 85.333334v256h-256v42.666666h298.666666v-298.666666h-42.666666zM298.666667 298.666667v298.666666h298.666666V298.666667H298.666667z" class="fill-3"></path>
+                </g>
             </svg>
         `;
 

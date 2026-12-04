@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         粉笔网 - 练习结束后复制题目
 // @namespace    http://tampermonkey.net/
-// @version      2026-12-05.1
+// @version      2026-12-05.2
 // @description  在粉笔练习结束后添加复制题目按钮，复制题干+选项
 // @author       You
 // @match        https://spa.fenbi.com/ti/exam/solution/*
@@ -42,21 +42,23 @@
         li.addEventListener('click', (e) => {
             e.stopPropagation();
             e.preventDefault();
-            copyCurrentQuestion();
+
+            // 关键找到当前按钮所在的 ti-container
+            const container = li.closest('div.ti-container');
+            copyCurrentQuestion(container);
         });
 
         return li;
     }
 
-    // 提取当前题目内容
-    function extractQuestionText() {
-        const questionContainer = document.querySelector('.question-choice-container') ||
-                                  document.querySelector('.ti-container .question') ||
-                                  document.querySelector('.ti-container');
+    // 提取指定容器内的题目内容
+    function extractQuestionText(container) {
+        if (!container) return null;
 
-        if (!questionContainer) {
-            return null;
-        }
+        // 在当前 ti-container 内查找题目
+        const questionContainer = container.querySelector('.question-choice-container') ||
+                                  container.querySelector('.question') ||
+                                  container;
 
         let result = [];
 
@@ -126,8 +128,8 @@
             result.push(...options);
         }
 
-        // 3. 解析（可选）
-        const analysis = document.querySelector('.analysis, .question-analysis, .solution, .parse');
+        // 3. 解析（只在当前容器内找）
+        const analysis = container.querySelector('.analysis, .question-analysis, .solution, .parse');
         if (analysis) {
             const analysisText = analysis.innerText.trim().replace(/\s+/g, ' ');
             if (analysisText && analysisText.length > 10) {
@@ -141,8 +143,8 @@
     }
 
     // 复制到剪贴板
-    async function copyCurrentQuestion() {
-        const text = extractQuestionText();
+    async function copyCurrentQuestion(container) {
+        const text = extractQuestionText(container);
 
         if (!text) {
             alert('未找到题目内容，请确认当前在练习/解析页面');
@@ -227,7 +229,9 @@
                         zIndex: '100',
                         boxShadow: '0 2px 6px rgba(0,0,0,0.15)'
                     });
-                    fallback.addEventListener('click', copyCurrentQuestion);
+                    fallback.addEventListener('click', () => {
+                        copyCurrentQuestion(container);
+                    });
                     container.style.position = 'relative';
                     container.appendChild(fallback);
                 }

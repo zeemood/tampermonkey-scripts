@@ -2,7 +2,7 @@
 // @name         粉笔网 - 练习结束后复制题目
 // @namespace    http://tampermonkey.net/
 // @version      2026-12-04
-// @description  在粉笔练习结束后添加复制题目按钮，复制题干+选项，方便发给AI
+// @description  在粉笔练习结束后添加复制题目按钮，复制题干+选项
 // @author       You
 // @match        https://spa.fenbi.com/ti/exam/solution/*
 // @icon         https://www.google.com/s2/favicons?sz=64&domain=fenbi.com
@@ -17,28 +17,33 @@
         return !!container.querySelector('li.copy-question-btn');
     }
 
-    // 创建复制按钮（参考官方 mark 按钮结构）
+    // 创建复制按钮（完全参考官方 collect / mark 按钮结构）
+    
     function createCopyButton() {
         const li = document.createElement('li');
-        li.className = 'mark tool ng-star-inserted copy-question-btn';
+        li.setAttribute('_ngcontent-ng-c2527607399', '');
         li.setAttribute('apptooltip', '复制题目');
         li.setAttribute('tooltipposition', 'bottom');
+        li.className = 'tool copy-question-btn';
         li.style.cursor = 'pointer';
-
-        // 复制图标
+    
+        // 更协调的复制图标（尺寸与官方一致）
         li.innerHTML = `
-            <svg xmlns="http://www.w3.org/2000/svg" width="22" height="22" viewBox="0 0 24 24" class="tool-icon" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                <rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect>
-                <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>
+            <svg _ngcontent-ng-c2527607399="" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="28.3633" height="28.3635" viewBox="0 0 28.3633 28.3635" class="tool-icon">
+                <path _ngcontent-ng-c2527607399="" d="M5.909 1.182a4.727 4.727 0 0 0-4.727 4.727v16.545a4.727 4.727 0 0 0 4.727 4.728h16.545a4.727 4.727 0 0 0 4.728-4.728V5.91a4.727 4.727 0 0 0-4.728-4.727z" fill-rule="nonzero" class="fill-1"></path>
+                <path _ngcontent-ng-c2527607399="" d="M0 5.909a5.91 5.91 0 0 1 5.909-5.91h16.545a5.91 5.91 0 0 1 5.91 5.91v16.545a5.91 5.91 0 0 1-5.91 5.91H5.91A5.91 5.91 0 0 1 0 22.454zm5.909-4.727a4.727 4.727 0 0 0-4.727 4.727v16.545a4.727 4.727 0 0 0 4.727 4.728h16.545a4.727 4.727 0 0 0 4.728-4.728V5.91a4.727 4.727 0 0 0-4.728-4.727z" fill-rule="nonzero" class="fill-2"></path>
+                <!-- 复制图标主体 -->
+                <path _ngcontent-ng-c2527607399="" d="M10.2 8.5h7.5a1.2 1.2 0 0 1 1.2 1.2v9.5a1.2 1.2 0 0 1-1.2 1.2h-7.5a1.2 1.2 0 0 1-1.2-1.2v-9.5a1.2 1.2 0 0 1 1.2-1.2z" fill="none" stroke="currentColor" stroke-width="1.4" class="fill-3"></path>
+                <path _ngcontent-ng-c2527607399="" d="M8.3 11.2V7.8a1.2 1.2 0 0 1 1.2-1.2h7.2" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" class="fill-3"></path>
             </svg>
         `;
-
+    
         li.addEventListener('click', (e) => {
             e.stopPropagation();
             e.preventDefault();
             copyCurrentQuestion();
         });
-
+    
         return li;
     }
 

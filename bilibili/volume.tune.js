@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         Bilibili 音量突破100% (最高200%)
 // @namespace    https://www.bilibili.com/
-// @version      2026-12-05.1
-// @description  修改B站播放器音量上限，允许最高200%，支持滚轮调节
+// @version      2026-12-05.2
+// @description  修改B站播放器音量上限到200%，支持滚轮和拖动滑块
 // @author       You
 // @match        https://www.bilibili.com/video/*
 // @match        https://www.bilibili.com/list/*
@@ -18,203 +18,182 @@
   const MAX_VOLUME = 2; // 200%
   const win = typeof unsafeWindow !== 'undefined' ? unsafeWindow : window;
 
-  // 可选：高音量时提示更明显一点
   GM_addStyle(`
+    /* 高音量时数字更醒目 */
     .bpx-player-ctrl-volume-number,
     .bpx-player-ctrl-volume-percent {
       color: #00a1d6 !important;
-      font-weight: bold;
+      font-weight: 700 !important;
     }
   `);
 
-  // ==================== 核心：放宽 setVolume 上限 ====================
-  function patchSetVolume(fn, context) {
-    if (typeof fn !== 'function' || fn.__volumePatched) return fn;
-
-    const patched = function (vol, ...args) {
-      if (typeof vol === 'number') {
-        vol = Math.max(0, Math.min(MAX_VOLUME, vol));
-      }
-      return fn.call(context || this, vol, ...args);
-    };
-    patched.__volumePatched = true;
-    return patched;
-  }
-
-  // ==================== 方式1：直接改 settingStore ====================
-  function patchSettingStore() {
-    try {
-      const possibleStores = [];
-
-      // 常见挂载位置
-      if (win.player?.settingStore) possibleStores.push(win.player.settingStore);
-      if (win.__PLAYER__?.settingStore) possibleStores.push(win.__PLAYER__.settingStore);
-      if (win.nano?.settingStore) possibleStores.push(win.nano.settingStore);
-
-      // 尝试从全局找
-      for (const key of Object.keys(win)) {
-        try {
-          const obj = win[key];
-          if (obj?.settingStore?.setVolume) {
-            possibleStores.push(obj.settingStore);
-          }
-        } catch (e) {}
-      }
-
-      let patched = false;
-      for (const store of possibleStores) {
-        if (store.setVolume && !store.setVolume.__volumePatched) {
-          store.setVolume = patchSetVolume(store.setVolume, store);
-          // 同时尽量保证 getVolume 能返回 >1 的值
-          if (store.getVolume && !store.getVolume.__volumePatched) {
-            const originalGet = store.getVolume.bind(store);
-            store.getVolume = function () {
-              const v = originalGet();
-              return typeof v === 'number' ? v : 0;
-            };
-            store.getVolume.__volumePatched = true;
-          }
-          console.log('[Bilibili Volume+] settingStore.setVolume 已放宽到 200%');
-          patched = true;
-        }
-      }
-      return patched;
-    } catch (e) {
-      return false;
-    }
-  }
-
-  // ==================== 方式2：拦截 tuneVolume（滚轮核心） ====================
-  function patchTuneVolume() {
-    try {
-      const seen = new WeakSet();
-
-      function walk(obj, depth = 0) {
-        if (!obj || depth > 5 || typeof obj !== 'object' || seen.has(obj)) return;
-        seen.add(obj);
-
-        for (const key of Object.getOwnPropertyNames(obj)) {
-          try {
-            const val = obj[key];
-            if (typeof val === 'function') {
-              // 专门处理 tuneVolume（滚轮调节会走这里）
-              if (key === 'tuneVolume' && !val.__volumePatched) {
-                const original = val;
-                obj[key] = function (delta, showHint) {
-                  // delta 通常是 ±0.05 或 ±0.1
-                  if (typeof delta === 'number') {
-                    // 先取出当前音量，加上增量后再限制
-                    let current = 0;
-                    try {
-                      current = this.settingStore?.getVolume?.() ?? this.getVolume?.() ?? 0;
-                    } catch (e) {}
-                    const next = Math.max(0, Math.min(MAX_VOLUME, current + delta));
-                    // 直接设最终值，避免原逻辑再被 clamp
-                    if (this.settingStore?.setVolume) {
-                      this.settingStore.setVolume(next, true);
-                      if (showHint && this.setVolumeHint) this.setVolumeHint();
-                      return;
-                    }
-                  }
-                  return original.call(this, delta, showHint);
-                };
-                obj[key].__volumePatched = true;
-                console.log('[Bilibili Volume+] tuneVolume（滚轮）已支持 200%');
-              }
-
-              // 也顺手处理 setVolume
-              if (key === 'setVolume' && !val.__volumePatched) {
-                obj[key] = patchSetVolume(val, obj);
-              }
-            } else if (val && typeof val === 'object') {
-              walk(val, depth + 1);
-            }
-          } catch (e) {}
-        }
-      }
-
-      // 从几个可能的入口开始搜
-      [win.player, win.__PLAYER__, win.nano, win.nanoWidgetsJsonp].forEach(o => walk(o));
-    } catch (e) {}
-  }
-
-  // ==================== 方式3：真正突破浏览器 1.0 限制（GainNode） ====================
-  function enhanceVideoWithGain(video) {
-    if (!video || video.__gainEnhanced) return;
+  // ---------------------- GainNode 真正放大声音 ----------------------
+  function enhanceVideo(video) {
+    if (!video || video.__volEnhanced) return;
 
     try {
-      const AudioCtx = win.AudioContext || win.webkitAudioContext;
-      if (!AudioCtx) return;
+      const AudioContext = win.AudioContext || win.webkitAudioContext;
+      if (!AudioContext) return;
 
-      const ctx = new AudioCtx();
+      const ctx = new AudioContext();
       const source = ctx.createMediaElementSource(video);
       const gainNode = ctx.createGain();
-      gainNode.gain.value = 1.0;
+      gainNode.gain.value = 1;
 
       source.connect(gainNode);
       gainNode.connect(ctx.destination);
 
       video.__gainNode = gainNode;
-      video.__gainEnhanced = true;
+      video.__volEnhanced = true;
       video.__logicalVolume = video.volume || 1;
 
-      // 暴露统一设置方法
-      video.setLogicalVolume = function (vol) {
-        vol = Math.max(0, Math.min(MAX_VOLUME, Number(vol) || 0));
-        this.__logicalVolume = vol;
-
-        // 浏览器 volume 最高只能到 1，超出部分用 GainNode 补
-        this.volume = Math.min(1, vol);
-        gainNode.gain.value = vol; // 直接用线性增益
+      // 统一设置逻辑音量（0 ~ 2）
+      video.setLogicalVolume = function (v) {
+        v = Math.max(0, Math.min(MAX_VOLUME, +v || 0));
+        this.__logicalVolume = v;
+        this.volume = Math.min(1, v);          // 浏览器原生最高1
+        this.__gainNode.gain.value = v;        // 超出部分用Gain补
       };
 
-      // 监听原 volume 变化，尽量同步
-      const desc = Object.getOwnPropertyDescriptor(HTMLMediaElement.prototype, 'volume');
-      if (desc && desc.set) {
-        // 已在全局处理，这里只做补充
-      }
-
-      console.log('[Bilibili Volume+] video 已挂载 GainNode，真实音量可到 200%');
-    } catch (e) {
-      // 某些情况下 createMediaElementSource 会失败（例如已有其他 AudioContext 占用）
-      // console.warn('[Bilibili Volume+] GainNode 创建失败', e);
+      console.log('%c[Bilibili Volume+] GainNode 已挂载，支持真实200%音量', 'color:#00a1d6');
+    } catch (err) {
+      // createMediaElementSource 只能调用一次，失败就忽略
     }
   }
 
-  // 监听页面中的 video
-  function observeVideos() {
-    const check = () => {
-      document.querySelectorAll('video').forEach(enhanceVideoWithGain);
-    };
-    check();
+  // ---------------------- 修改音量滑块 max ----------------------
+  function patchVolumeSlider() {
+    // 新版播放器音量条
+    const selectors = [
+      '.bpx-player-ctrl-volume-box input[type="range"]',
+      '.bpx-player-ctrl-volume input[type="range"]',
+      '.bilibili-player-video-volumebar-wrp input',
+      '.bpx-player-volume-slider input',
+      '.volume-bar input[type="range"]'
+    ];
 
-    const observer = new MutationObserver(check);
-    observer.observe(document.documentElement, {
-      childList: true,
-      subtree: true,
+    selectors.forEach(sel => {
+      document.querySelectorAll(sel).forEach(slider => {
+        if (slider.__maxPatched) return;
+        slider.max = MAX_VOLUME;
+        slider.step = 0.01;
+        slider.__maxPatched = true;
+
+        // 重新绑定 input 事件，防止被原逻辑 clamp
+        slider.addEventListener('input', function (e) {
+          const v = Math.max(0, Math.min(MAX_VOLUME, +this.value));
+          this.value = v;
+
+          // 同步到 video
+          const video = document.querySelector('video');
+          if (video?.setLogicalVolume) {
+            video.setLogicalVolume(v);
+          }
+        }, true); // 捕获阶段，尽量早执行
+      });
     });
   }
 
-  // ==================== 启动 ====================
-  function startPatch() {
-    patchSettingStore();
-    patchTuneVolume();
-    observeVideos();
+  // ---------------------- 拦截滚轮 ----------------------
+  function patchWheel() {
+    const volumeAreaSelectors = [
+      '.bpx-player-ctrl-volume',
+      '.bpx-player-ctrl-volume-box',
+      '.bilibili-player-video-btn-volume',
+      '.bpx-player-volume'
+    ];
+
+    volumeAreaSelectors.forEach(sel => {
+      document.querySelectorAll(sel).forEach(el => {
+        if (el.__wheelPatched) return;
+        el.__wheelPatched = true;
+
+        el.addEventListener('wheel', function (e) {
+          e.preventDefault();
+          e.stopPropagation();
+
+          const video = document.querySelector('video');
+          if (!video) return;
+
+          const current = video.__logicalVolume ?? video.volume ?? 1;
+          const delta = e.deltaY < 0 ? 0.05 : -0.05; // 向上滚增加
+          const next = Math.max(0, Math.min(MAX_VOLUME, current + delta));
+
+          if (video.setLogicalVolume) {
+            video.setLogicalVolume(next);
+          } else {
+            video.volume = Math.min(1, next);
+          }
+
+          // 尝试更新UI上的数字（尽最大努力）
+          const numEl = document.querySelector('.bpx-player-ctrl-volume-number, .bpx-player-ctrl-volume-percent');
+          if (numEl) {
+            numEl.textContent = Math.round(next * 100) + '%';
+          }
+
+          // 同步滑块位置
+          const slider = document.querySelector('.bpx-player-ctrl-volume input[type="range"], .bpx-player-ctrl-volume-box input[type="range"]');
+          if (slider) {
+            slider.value = next;
+          }
+        }, { passive: false, capture: true });
+      });
+    });
   }
 
-  // 尽早执行 + 轮询（播放器是异步加载的）
-  startPatch();
+  // ---------------------- 尝试改内部 setVolume / tuneVolume ----------------------
+  function patchInternalMethods() {
+    const targets = [win.player, win.__PLAYER__, win.nano];
 
-  let attempts = 0;
+    targets.forEach(p => {
+      if (!p) return;
+
+      // settingStore
+      if (p.settingStore) {
+        if (typeof p.settingStore.setVolume === 'function' && !p.settingStore.setVolume.__patched) {
+          const original = p.settingStore.setVolume.bind(p.settingStore);
+          p.settingStore.setVolume = function (v, ...args) {
+            v = Math.max(0, Math.min(MAX_VOLUME, +v || 0));
+            return original(v, ...args);
+          };
+          p.settingStore.setVolume.__patched = true;
+          console.log('[Bilibili Volume+] settingStore.setVolume 已放宽');
+        }
+      }
+    });
+  }
+
+  // ---------------------- 主循环 ----------------------
+  function mainPatch() {
+    // 1. 给所有 video 挂 GainNode
+    document.querySelectorAll('video').forEach(enhanceVideo);
+
+    // 2. 修改滑块
+    patchVolumeSlider();
+
+    // 3. 拦截滚轮
+    patchWheel();
+
+    // 4. 尝试改内部方法
+    patchInternalMethods();
+  }
+
+  // 尽早启动 + 持续重试（播放器是动态加载的）
+  mainPatch();
+
+  let count = 0;
   const timer = setInterval(() => {
-    attempts++;
-    patchSettingStore();
-    patchTuneVolume();
-    if (attempts >= 20) clearInterval(timer);
+    mainPatch();
+    count++;
+    if (count > 30) clearInterval(timer); // 大约24秒后停止
   }, 800);
 
-  if (document.readyState === 'loading') {
-    document.addEventListener('DOMContentLoaded', startPatch);
-  }
-  window.addEventListener('load', startPatch);
+  // 监听 DOM 变化
+  const observer = new MutationObserver(mainPatch);
+  observer.observe(document.documentElement, {
+    childList: true,
+    subtree: true
+  });
+
+  window.addEventListener('load', mainPatch);
 })();

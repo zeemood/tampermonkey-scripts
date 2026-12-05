@@ -1,199 +1,183 @@
 // ==UserScript==
-// @name         Bilibili 音量突破100% (最高200%)
+// @name         Bilibili 音量突破100% (最高300%)
 // @namespace    https://www.bilibili.com/
-// @version      2026-12-05.2
-// @description  修改B站播放器音量上限到200%，支持滚轮和拖动滑块
+// @version      2026-12-05.8
+// @description  稳定版音量增强，GainNode最高300%，带左下角控制条
 // @author       You
 // @match        https://www.bilibili.com/video/*
 // @match        https://www.bilibili.com/list/*
 // @icon         https://www.bilibili.com/favicon.ico
 // @grant        unsafeWindow
 // @grant        GM_addStyle
-// @run-at       document-start
+// @run-at       document-end
 // ==/UserScript==
 
 (function () {
   'use strict';
 
-  const MAX_VOLUME = 2; // 200%
-  const win = typeof unsafeWindow !== 'undefined' ? unsafeWindow : window;
+  const MAX_BOOST = 3.0;
+  const win = unsafeWindow || window;
 
+  let audioCtx = null;
+  let gainNode = null;
+  let currentVideo = null;
+  let boost = 1.0;
+  let bound = false;
+
+  // 样式
   GM_addStyle(`
-    /* 高音量时数字更醒目 */
-    .bpx-player-ctrl-volume-number,
-    .bpx-player-ctrl-volume-percent {
-      color: #00a1d6 !important;
-      font-weight: 700 !important;
+    #bili-boost-panel {
+      position: fixed;
+      left: 16px;
+      bottom: 90px;
+      z-index: 999999;
+      background: rgba(0,0,0,0.82);
+      color: #fff;
+      padding: 8px 12px;
+      border-radius: 8px;
+      font-size: 13px;
+      font-family: system-ui, sans-serif;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      user-select: none;
+      box-shadow: 0 4px 12px rgba(0,0,0,0.3);
+    }
+    #bili-boost-panel .boost-label {
+      min-width: 52px;
+      font-weight: 600;
+      text-align: center;
+    }
+    #bili-boost-panel .boost-label.boosted {
+      color: #00a1d6;
+    }
+    #bili-boost-panel input[type="range"] {
+      width: 120px;
+      cursor: pointer;
+    }
+    #bili-boost-panel .boost-btn {
+      background: rgba(255,255,255,0.15);
+      border: none;
+      color: #fff;
+      width: 28px;
+      height: 28px;
+      border-radius: 4px;
+      cursor: pointer;
+      font-size: 18px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    #bili-boost-panel .boost-btn:hover {
+      background: rgba(255,255,255,0.28);
     }
   `);
 
-  // ---------------------- GainNode 真正放大声音 ----------------------
-  function enhanceVideo(video) {
-    if (!video || video.__volEnhanced) return;
+  // 创建面板（只创建一次）
+  const panel = document.createElement('div');
+  panel.id = 'bili-boost-panel';
+  panel.innerHTML = `
+    <button class="boost-btn" data-delta="-0.1">−</button>
+    <input type="range" min="1" max="3" step="0.05" value="1">
+    <button class="boost-btn" data-delta="0.1">+</button>
+    <span class="boost-label">100%</span>
+  `;
+  document.documentElement.appendChild(panel);
+
+  const range = panel.querySelector('input');
+  const label = panel.querySelector('.boost-label');
+
+  function updateUI() {
+    const percent = Math.round(boost * 100);
+    range.value = boost;
+    label.textContent = percent + '%';
+    label.classList.toggle('boosted', boost > 1.01);
+  }
+
+  function setBoost(val) {
+    boost = Math.max(1, Math.min(MAX_BOOST, +val || 1));
+    if (gainNode) gainNode.gain.value = boost;
+    updateUI();
+  }
+
+  range.addEventListener('input', () => setBoost(+range.value));
+  panel.querySelectorAll('.boost-btn').forEach(btn => {
+    btn.addEventListener('click', () => setBoost(boost + parseFloat(btn.dataset.delta)));
+  });
+  panel.addEventListener('wheel', e => {
+    e.preventDefault();
+    setBoost(boost + (e.deltaY < 0 ? 0.05 : -0.05));
+  }, { passive: false });
+
+  // 连接 GainNode（只连接一次）
+  function connectVideo(video) {
+    if (!video || video.__biliBoostConnected) return;
 
     try {
-      const AudioContext = win.AudioContext || win.webkitAudioContext;
-      if (!AudioContext) return;
+      if (!audioCtx) {
+        audioCtx = new (win.AudioContext || win.webkitAudioContext)();
+      }
 
-      const ctx = new AudioContext();
-      const source = ctx.createMediaElementSource(video);
-      const gainNode = ctx.createGain();
-      gainNode.gain.value = 1;
+      const source = audioCtx.createMediaElementSource(video);
+      gainNode = audioCtx.createGain();
+      gainNode.gain.value = boost;
 
       source.connect(gainNode);
-      gainNode.connect(ctx.destination);
+      gainNode.connect(audioCtx.destination);
 
-      video.__gainNode = gainNode;
-      video.__volEnhanced = true;
-      video.__logicalVolume = video.volume || 1;
-
-      // 统一设置逻辑音量（0 ~ 2）
-      video.setLogicalVolume = function (v) {
-        v = Math.max(0, Math.min(MAX_VOLUME, +v || 0));
-        this.__logicalVolume = v;
-        this.volume = Math.min(1, v);          // 浏览器原生最高1
-        this.__gainNode.gain.value = v;        // 超出部分用Gain补
-      };
-
-      console.log('%c[Bilibili Volume+] GainNode 已挂载，支持真实200%音量', 'color:#00a1d6');
+      video.__biliBoostConnected = true;
+      currentVideo = video;
+      console.log('%c[Bilibili Volume+] GainNode 连接成功', 'color:#00a1d6');
     } catch (err) {
-      // createMediaElementSource 只能调用一次，失败就忽略
+      console.warn('[Bilibili Volume+] 连接失败:', err.message);
     }
   }
 
-  // ---------------------- 修改音量滑块 max ----------------------
-  function patchVolumeSlider() {
-    // 新版播放器音量条
-    const selectors = [
-      '.bpx-player-ctrl-volume-box input[type="range"]',
-      '.bpx-player-ctrl-volume input[type="range"]',
-      '.bilibili-player-video-volumebar-wrp input',
-      '.bpx-player-volume-slider input',
-      '.volume-bar input[type="range"]'
-    ];
+  // 绑定原生音量按钮滚轮（只绑定一次）
+  function bindVolumeWheel() {
+    if (bound) return;
+    const btn = document.querySelector('.bpx-player-ctrl-volume');
+    if (!btn) return;
 
-    selectors.forEach(sel => {
-      document.querySelectorAll(sel).forEach(slider => {
-        if (slider.__maxPatched) return;
-        slider.max = MAX_VOLUME;
-        slider.step = 0.01;
-        slider.__maxPatched = true;
+    bound = true;
+    btn.addEventListener('wheel', e => {
+      const video = document.querySelector('video');
+      if (!video) return;
 
-        // 重新绑定 input 事件，防止被原逻辑 clamp
-        slider.addEventListener('input', function (e) {
-          const v = Math.max(0, Math.min(MAX_VOLUME, +this.value));
-          this.value = v;
+      connectVideo(video);
 
-          // 同步到 video
-          const video = document.querySelector('video');
-          if (video?.setLogicalVolume) {
-            video.setLogicalVolume(v);
-          }
-        }, true); // 捕获阶段，尽量早执行
-      });
-    });
+      // 原生音量未满时不干预
+      if (video.volume < 0.97 && boost <= 1) return;
+
+      e.preventDefault();
+      e.stopPropagation();
+      setBoost(boost + (e.deltaY < 0 ? 0.05 : -0.05));
+    }, { passive: false });
+
+    console.log('[Bilibili Volume+] 音量按钮滚轮已绑定');
   }
 
-  // ---------------------- 拦截滚轮 ----------------------
-  function patchWheel() {
-    const volumeAreaSelectors = [
-      '.bpx-player-ctrl-volume',
-      '.bpx-player-ctrl-volume-box',
-      '.bilibili-player-video-btn-volume',
-      '.bpx-player-volume'
-    ];
-
-    volumeAreaSelectors.forEach(sel => {
-      document.querySelectorAll(sel).forEach(el => {
-        if (el.__wheelPatched) return;
-        el.__wheelPatched = true;
-
-        el.addEventListener('wheel', function (e) {
-          e.preventDefault();
-          e.stopPropagation();
-
-          const video = document.querySelector('video');
-          if (!video) return;
-
-          const current = video.__logicalVolume ?? video.volume ?? 1;
-          const delta = e.deltaY < 0 ? 0.05 : -0.05; // 向上滚增加
-          const next = Math.max(0, Math.min(MAX_VOLUME, current + delta));
-
-          if (video.setLogicalVolume) {
-            video.setLogicalVolume(next);
-          } else {
-            video.volume = Math.min(1, next);
-          }
-
-          // 尝试更新UI上的数字（尽最大努力）
-          const numEl = document.querySelector('.bpx-player-ctrl-volume-number, .bpx-player-ctrl-volume-percent');
-          if (numEl) {
-            numEl.textContent = Math.round(next * 100) + '%';
-          }
-
-          // 同步滑块位置
-          const slider = document.querySelector('.bpx-player-ctrl-volume input[type="range"], .bpx-player-ctrl-volume-box input[type="range"]');
-          if (slider) {
-            slider.value = next;
-          }
-        }, { passive: false, capture: true });
-      });
-    });
+  // 启动：延迟执行，避免干扰页面加载
+  function start() {
+    const video = document.querySelector('video');
+    if (video) connectVideo(video);
+    bindVolumeWheel();
   }
 
-  // ---------------------- 尝试改内部 setVolume / tuneVolume ----------------------
-  function patchInternalMethods() {
-    const targets = [win.player, win.__PLAYER__, win.nano];
+  // 延迟启动 + 有限次重试
+  setTimeout(start, 1500);
 
-    targets.forEach(p => {
-      if (!p) return;
+  let retry = 0;
+  const retryTimer = setInterval(() => {
+    start();
+    retry++;
+    if (retry >= 10) clearInterval(retryTimer);
+  }, 2000);
 
-      // settingStore
-      if (p.settingStore) {
-        if (typeof p.settingStore.setVolume === 'function' && !p.settingStore.setVolume.__patched) {
-          const original = p.settingStore.setVolume.bind(p.settingStore);
-          p.settingStore.setVolume = function (v, ...args) {
-            v = Math.max(0, Math.min(MAX_VOLUME, +v || 0));
-            return original(v, ...args);
-          };
-          p.settingStore.setVolume.__patched = true;
-          console.log('[Bilibili Volume+] settingStore.setVolume 已放宽');
-        }
-      }
-    });
-  }
+  // 用户点击后恢复 AudioContext
+  document.addEventListener('click', () => {
+    if (audioCtx?.state === 'suspended') audioCtx.resume();
+  }, { once: true });
 
-  // ---------------------- 主循环 ----------------------
-  function mainPatch() {
-    // 1. 给所有 video 挂 GainNode
-    document.querySelectorAll('video').forEach(enhanceVideo);
-
-    // 2. 修改滑块
-    patchVolumeSlider();
-
-    // 3. 拦截滚轮
-    patchWheel();
-
-    // 4. 尝试改内部方法
-    patchInternalMethods();
-  }
-
-  // 尽早启动 + 持续重试（播放器是动态加载的）
-  mainPatch();
-
-  let count = 0;
-  const timer = setInterval(() => {
-    mainPatch();
-    count++;
-    if (count > 30) clearInterval(timer); // 大约24秒后停止
-  }, 800);
-
-  // 监听 DOM 变化
-  const observer = new MutationObserver(mainPatch);
-  observer.observe(document.documentElement, {
-    childList: true,
-    subtree: true
-  });
-
-  window.addEventListener('load', mainPatch);
+  console.log('%c[Bilibili Volume+] 稳定版 2026-12-05.8 已加载', 'color:#00a1d6');
 })();

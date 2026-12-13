@@ -5,7 +5,7 @@
 // @description  在粉笔练习结束后添加复制题目按钮，复制题干+选项
 // @author       You
 // @match        https://spa.fenbi.com/ti/exam/solution/*
-// @icon         https://www.google.com/s2/favicons?sz=64&domain=fenbi.com
+// @icon         https://www.fenbi.com/favicon.ico
 // @grant        none
 // ==/UserScript==
 

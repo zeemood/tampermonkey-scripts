@@ -2,7 +2,7 @@
 // @name        键盘翻页onejav.com
 // @namespace   Violentmonkey Scripts
 // @match       https://onejav.com/*
-// @icon         https://www.google.com/s2/favicons?sz=64&domain=onejav.com
+// @icon         https://www.onejav.com/favicon.ico
 // @grant       none
 // @version     1.4
 // @author      -

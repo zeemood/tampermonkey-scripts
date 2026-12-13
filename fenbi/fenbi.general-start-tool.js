@@ -1,11 +1,11 @@
 // ==UserScript==
 // @name         粉笔通用收藏工具条
 // @namespace    http://tampermonkey.net/
-// @version      2026-11-15
+// @version      2026-11-15.1
 // @description  可拖拽工具条 + 按模块收藏/取消收藏（带全局遮罩Loading）
 // @author       You
 // @match        https://spa.fenbi.com/ti/exam/exercise/*
-// @icon         https://www.google.com/s2/favicons?sz=64&domain=fenbi.com
+// @icon         https://www.fenbi.com/favicon.ico
 // @grant        none
 // ==/UserScript==
 

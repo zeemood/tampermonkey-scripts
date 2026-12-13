@@ -5,7 +5,7 @@
 // @description  在右下角显示按钮，点击复制 v2-player iframe 内 main-video 下 subtitles track 的 src
 // @author       You
 // @match        https://www.javrate.com/movie/detail/*.html
-// @icon         https://www.google.com/s2/favicons?sz=64&domain=javrate.com
+// @icon         https://www.javrate.com/favicon.ico
 // @grant        none
 // ==/UserScript==
 

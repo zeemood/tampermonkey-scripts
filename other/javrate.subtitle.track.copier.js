@@ -1,7 +1,7 @@
 // ==UserScript==
-// @name         Javrate 字幕轨连接复制
+// @name         Javrate 字幕轨链接复制
 // @namespace    http://tampermonkey.net/
-// @version      2026-12-03.1
+// @version      2026-12-03.2
 // @description  在右下角显示复制按钮（如果有字幕），点击复制字幕链接
 // @author       You
 // @match        https://www.javrate.com/movie/detail/*.html

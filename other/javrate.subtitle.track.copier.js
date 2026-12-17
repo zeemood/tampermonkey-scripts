@@ -1,8 +1,8 @@
 // ==UserScript==
-// @name         Javrate Subtitle Track Copier
+// @name         Javrate 字幕轨连接复制
 // @namespace    http://tampermonkey.net/
-// @version      2026-12-03
-// @description  在右下角显示按钮，点击复制 v2-player iframe 内 main-video 下 subtitles track 的 src
+// @version      2026-12-03.1
+// @description  在右下角显示复制按钮（如果有字幕），点击复制字幕链接
 // @author       You
 // @match        https://www.javrate.com/movie/detail/*.html
 // @icon         https://www.javrate.com/favicon.ico

@@ -1,11 +1,11 @@
 // ==UserScript==
 // @name         粉笔网 - 练习结束后复制题目
 // @namespace    http://tampermonkey.net/
-// @version      2026-12-05.2
+// @version      2026-12-17.1
 // @description  在粉笔练习结束后添加复制题目按钮，复制题干+选项
 // @author       You
 // @match        https://spa.fenbi.com/ti/exam/solution/*
-// @icon         https://www.fenbi.com/favicon.ico
+// @icon         https://www.google.com/s2/favicons?sz=64&domain=fenbi.com
 // @grant        none
 // ==/UserScript==
 
@@ -20,30 +20,48 @@
     // 创建复制按钮
     function createCopyButton() {
         const li = document.createElement('li');
-        li.setAttribute('_ngcontent-ng-c2527607399', '');
         li.setAttribute('apptooltip', '复制题目');
         li.setAttribute('tooltipposition', 'bottom');
         li.className = 'tool copy-question-btn';
-        li.style.cursor = 'pointer';
 
-        // 使用你提供的复制图标 + 官方外框
+        // 基础样式 + 边框圆角
+        Object.assign(li.style, {
+            width: '26px',
+            height: '26px',
+            marginLeft: '14px',
+            cursor: 'pointer',
+            transition: 'all .2s ease-in-out',
+            border: '1px solid #d0d0d0',
+            borderRadius: '6px',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            boxSizing: 'border-box',
+            background: '#fff',
+            color: '#666666'          // 统一图标颜色
+        });
+
+        // 简洁复制图标
         li.innerHTML = `
-            <svg _ngcontent-ng-c2527607399="" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="28.3633" height="28.3635" viewBox="0 0 28.3633 28.3635" class="tool-icon">
-                <path _ngcontent-ng-c2527607399="" d="M5.909 1.182a4.727 4.727 0 0 0-4.727 4.727v16.545a4.727 4.727 0 0 0 4.727 4.728h16.545a4.727 4.727 0 0 0 4.728-4.728V5.91a4.727 4.727 0 0 0-4.728-4.727z" fill-rule="nonzero" class="fill-1"></path>
-                <path _ngcontent-ng-c2527607399="" d="M0 5.909a5.91 5.91 0 0 1 5.909-5.91h16.545a5.91 5.91 0 0 1 5.91 5.91v16.545a5.91 5.91 0 0 1-5.91 5.91H5.91A5.91 5.91 0 0 1 0 22.454zm5.909-4.727a4.727 4.727 0 0 0-4.727 4.727v16.545a4.727 4.727 0 0 0 4.727 4.728h16.545a4.727 4.727 0 0 0 4.728-4.728V5.91a4.727 4.727 0 0 0-4.728-4.727z" fill-rule="nonzero" class="fill-2"></path>
-                
-                <!-- 你提供的复制图标（已缩放适配） -->
-                <g transform="translate(5.5, 5.5) scale(0.017)">
-                    <path _ngcontent-ng-c2527607399="" d="M682.666667 341.333333h128v469.333334H341.333333v-128H213.333333V213.333333h469.333334v128z m0 85.333334v256h-256v42.666666h298.666666v-298.666666h-42.666666zM298.666667 298.666667v298.666666h298.666666V298.666667H298.666667z" class="fill-3"></path>
-                </g>
+            <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                <rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect>
+                <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>
             </svg>
         `;
+
+        // 简单 hover 效果
+        li.addEventListener('mouseenter', () => {
+            li.style.borderColor = '#999';
+            li.style.color = '#333';
+        });
+        li.addEventListener('mouseleave', () => {
+            li.style.borderColor = '#d0d0d0';
+            li.style.color = '#666666';
+        });
 
         li.addEventListener('click', (e) => {
             e.stopPropagation();
             e.preventDefault();
-
-            // 关键找到当前按钮所在的 ti-container
             const container = li.closest('div.ti-container');
             copyCurrentQuestion(container);
         });
@@ -55,7 +73,6 @@
     function extractQuestionText(container) {
         if (!container) return null;
 
-        // 在当前 ti-container 内查找题目
         const questionContainer = container.querySelector('.question-choice-container') ||
                                   container.querySelector('.question') ||
                                   container;
@@ -74,7 +91,7 @@
             }
         }
 
-        // 2. 选项（判断题 / 单选题 / 多选题）
+        // 2. 选项
         const options = [];
         const choiceItems = questionContainer.querySelectorAll('.choice-radio, .choice-checkbox, li.choice-radio');
 
@@ -98,7 +115,6 @@
                 }
             }
 
-            // 选项内容
             let content = '';
             if (textEl) {
                 content = textEl.innerText.trim().replace(/\s+/g, ' ');
@@ -128,7 +144,7 @@
             result.push(...options);
         }
 
-        // 3. 解析（只在当前容器内找）
+        // 3. 解析（可选）
         const analysis = container.querySelector('.analysis, .question-analysis, .solution, .parse');
         if (analysis) {
             const analysisText = analysis.innerText.trim().replace(/\s+/g, ' ');
@@ -201,7 +217,6 @@
         containers.forEach(container => {
             if (hasCopyButton(container)) return;
 
-            // 优先找 title-right
             let titleRight = container.querySelector('ul.title-right');
             if (!titleRight) {
                 titleRight = container.querySelector('.title-right, .tools, .tool-list, ul[class*="title"]');
@@ -211,7 +226,7 @@
                 const btn = createCopyButton();
                 titleRight.appendChild(btn);
             } else {
-                // 兜底：直接在 ti-container 右上角放一个浮动按钮
+                // 兜底浮动按钮
                 if (!container.querySelector('.copy-question-btn-fallback')) {
                     const fallback = document.createElement('div');
                     fallback.className = 'copy-question-btn-fallback';
@@ -239,7 +254,7 @@
         });
     }
 
-    // 监听 DOM 变化（Angular 动态加载）
+    // 监听 DOM 变化
     const observer = new MutationObserver(() => {
         tryInsertButton();
     });
@@ -249,7 +264,7 @@
         subtree: true
     });
 
-    // 初始执行几次
+    // 初始执行
     tryInsertButton();
     setTimeout(tryInsertButton, 800);
     setTimeout(tryInsertButton, 2000);

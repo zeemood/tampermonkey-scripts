@@ -5,6 +5,7 @@
   const CACHE_KEY = 'elien.dict.cache.v1';
   const WORDBOOK_KEY = 'elien.wordbook.v1';
   const WORDBOOK_FILE = 'wordbook.json';
+  const WORDBOOK_IMPORT_MAX = 10 * 1024 * 1024;
   const QUERY_BASE = 'https://www.zdic.net/hans/';
   const QUERY_TIMEOUT = 8000;
   const CACHE_TTL = 30 * 24 * 60 * 60 * 1000;
@@ -31,6 +32,9 @@
   let pageCount = null;
   let pageStatus = null;
   let pageSync = null;
+  let pageImport = null;
+  let pageExport = null;
+  let pageFile = null;
   let pageOpen = false;
   let pageQuery = '';
   let pageSortMode = 'recent';
@@ -409,11 +413,20 @@
   function normalizeDoc(raw) {
     const doc = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {};
     const words = Array.isArray(doc.words)
-      ? doc.words.filter((item) => item && typeof item === 'object' && clean(item.word))
+      ? doc.words
+        .filter((item) => item && typeof item === 'object' && typeof item.word === 'string' && clean(item.word))
+        .map((item) => Object.assign({}, item, { word: clean(item.word) }))
       : [];
-    const deleted = doc.deleted && typeof doc.deleted === 'object' && !Array.isArray(doc.deleted)
-      ? doc.deleted
-      : {};
+    const deleted = {};
+    if (doc.deleted && typeof doc.deleted === 'object' && !Array.isArray(doc.deleted)) {
+      Object.keys(doc.deleted).forEach((key) => {
+        const word = clean(key);
+        const time = Number(doc.deleted[key]) || 0;
+        if (word && word !== '__proto__' && word !== 'prototype' && word !== 'constructor' && time > 0) {
+          deleted[word] = time;
+        }
+      });
+    }
     return {
       app: 'elien-assistant-wordbook',
       version: 1,
@@ -478,6 +491,122 @@
       words,
       deleted,
     };
+  }
+
+  function exportWordbookSnapshot() {
+    const doc = reloadWordbook();
+    return {
+      app: 'elien-assistant-wordbook',
+      version: 1,
+      exportedAt: new Date().toISOString(),
+      words: doc.words,
+      deleted: doc.deleted || {},
+    };
+  }
+
+  function exportFileName() {
+    const now = new Date();
+    const pad = (value) => ('0' + value).slice(-2);
+    return 'elien-wordbook-' + now.getFullYear() + pad(now.getMonth() + 1) + pad(now.getDate()) +
+      '-' + pad(now.getHours()) + pad(now.getMinutes()) + '.json';
+  }
+
+  function exportWordbookFile() {
+    try {
+      if (typeof URL === 'undefined' || typeof URL.createObjectURL !== 'function') {
+        throw new Error('当前浏览器不支持文件导出');
+      }
+      const snapshot = exportWordbookSnapshot();
+      const blob = new Blob([JSON.stringify(snapshot, null, 2) + '\n'], {
+        type: 'application/json;charset=utf-8',
+      });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = exportFileName();
+      link.style.display = 'none';
+      (document.body || document.documentElement).appendChild(link);
+      link.click();
+      link.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      if (pageOpen) setPageStatus('已导出 ' + snapshot.words.length + ' 词', false);
+      return snapshot;
+    } catch (err) {
+      if (pageOpen) setPageStatus('导出失败：' + errorText(err), true);
+      return null;
+    }
+  }
+
+  function parseImportedWordbook(text) {
+    let raw;
+    try {
+      raw = JSON.parse(String(text || '').replace(/^\uFEFF/, ''));
+    } catch (err) {
+      throw new Error('JSON 格式无效');
+    }
+    if (Array.isArray(raw)) {
+      raw = { app: 'elien-assistant-wordbook', version: 1, words: raw };
+    }
+    if (!raw || typeof raw !== 'object' || !Array.isArray(raw.words)) {
+      throw new Error('文件不是有效的生词本 JSON');
+    }
+    const doc = normalizeDoc(raw);
+    if (raw.words.length && !doc.words.length) {
+      throw new Error('文件中没有有效生词');
+    }
+    return doc;
+  }
+
+  function importWordbookDoc(imported) {
+    const current = loadWordbook();
+    const merged = mergeDocs(imported, current);
+    wordbookDoc = merged;
+    persistWordbook();
+    if (pageOpen) {
+      pageSelected = '';
+      renderWordbookPage();
+    }
+    if (currentWord) refreshTipState();
+    return merged;
+  }
+
+  function importWordbookText(text) {
+    const imported = parseImportedWordbook(text);
+    const merged = importWordbookDoc(imported);
+    return { imported: imported.words.length, total: merged.words.length };
+  }
+
+  function readImportFile(file) {
+    if (file.size > WORDBOOK_IMPORT_MAX) {
+      return Promise.reject(new Error('文件超过 10 MB'));
+    }
+    if (typeof FileReader === 'function') {
+      return new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(String(reader.result || ''));
+        reader.onerror = () => reject(new Error('文件读取失败'));
+        reader.readAsText(file, 'utf-8');
+      });
+    }
+    if (typeof file.text === 'function') return file.text();
+    return Promise.reject(new Error('当前浏览器不支持文件读取'));
+  }
+
+  function importWordbookFile(file) {
+    if (!file) return Promise.resolve(null);
+    if (pageOpen) setPageStatus('正在读取导入文件…', false);
+    return readImportFile(file)
+      .then((text) => {
+        const result = importWordbookText(text);
+        if (pageOpen) {
+          setPageStatus('已导入 ' + result.imported + ' 条记录，当前共 ' + result.total + ' 词', false);
+        }
+        return result;
+      })
+      .catch((err) => {
+        if (pageOpen) setPageStatus('导入失败：' + errorText(err), true);
+        return null;
+      });
   }
 
   function isInWordbook(word) {
@@ -980,6 +1109,9 @@
             '<option value="recent">最近添加</option>' +
             '<option value="word">按词语排序</option>' +
           '</select>' +
+          '<button class="ewb-import" type="button" title="导入 JSON 并合并到现有生词本">导入</button>' +
+          '<input class="ewb-file" type="file" accept=".json,application/json">' +
+          '<button class="ewb-export" type="button" title="导出为本地 JSON 文件">导出</button>' +
           '<button class="ewb-sync" type="button">同步</button>' +
         '</div>' +
       '</header>' +
@@ -996,6 +1128,9 @@
     pageCount = pageRoot.querySelector('.ewb-count');
     pageStatus = pageRoot.querySelector('.ewb-status');
     pageSync = pageRoot.querySelector('.ewb-sync');
+    pageImport = pageRoot.querySelector('.ewb-import');
+    pageExport = pageRoot.querySelector('.ewb-export');
+    pageFile = pageRoot.querySelector('.ewb-file');
 
     pageRoot.addEventListener('pointerdown', (event) => event.stopPropagation());
     pageRoot.addEventListener('click', onPageClick);
@@ -1008,6 +1143,17 @@
       pageSortMode = pageSort.value;
       renderWordbookPage();
     });
+    pageImport.addEventListener('click', () => pageFile.click());
+    pageFile.addEventListener('change', () => {
+      const file = pageFile.files && pageFile.files[0];
+      if (!file) return;
+      pageImport.disabled = true;
+      importWordbookFile(file).finally(() => {
+        pageFile.value = '';
+        pageImport.disabled = false;
+      });
+    });
+    pageExport.addEventListener('click', exportWordbookFile);
     pageSync.addEventListener('click', () => {
       setPageStatus('正在同步…', false);
       pageSync.disabled = true;
@@ -1192,5 +1338,7 @@
     mountWordbookPage,
     isWordbookRoute,
     getWordbook: reloadWordbook,
+    exportWordbook: exportWordbookFile,
+    importWordbookText,
   };
 })();

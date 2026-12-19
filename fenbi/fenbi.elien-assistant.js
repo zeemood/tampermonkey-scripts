@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         Elien助手
 // @namespace    local.elien.assistant
-// @version      0.4.0
-// @description  Elien助手：悬浮按钮、题目复制、划词查词与生词本
+// @version      0.5.0
+// @description  Elien助手：悬浮按钮、题目复制、划词查词与生词本导入导出
 // @match        https://spa.fenbi.com/*
 // @match        https://www.fenbi.com/spa/tiku/*
 // @run-at       document-idle
@@ -28,7 +28,7 @@
   'use strict';
 
   const HOST_ID = 'elien-assistant-host';
-  const VERSION = '0.4.0';
+  const VERSION = '0.5.0';
   const POS_KEY = 'fa-fab-position-v1';
   const FAB_SIZE = 56;
   const EDGE = 16;

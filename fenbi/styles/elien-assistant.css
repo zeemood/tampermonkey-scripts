@@ -86,10 +86,14 @@
 
 .fa-panel {
   position: fixed;
-  width: min(304px, calc(100vw - 32px));
+  width: min(232px, calc(100vw - 32px));
+  max-height: calc(100vh - 32px);
+  max-height: min(70vh, calc(100dvh - 32px));
   border: 1px solid #ebedf0;
   border-radius: 12px;
   overflow: hidden;
+  display: flex;
+  flex-direction: column;
   background: #fff;
   color: #26303b;
   font: 13px/1.6 system-ui, "PingFang SC", "Microsoft YaHei", sans-serif;
@@ -109,6 +113,7 @@
 }
 
 .fa-head {
+  flex: none;
   display: flex;
   align-items: center;
   gap: 7px;
@@ -155,57 +160,62 @@
 
 .fa-close:hover { background: #f5f7fa; color: #26303b; }
 
-.fa-body { padding: 14px 16px 16px; }
-
-.fa-status { display: flex; align-items: center; gap: 10px; }
-
-.fa-status-icon {
-  width: 36px;
-  height: 36px;
-  flex: none;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  border-radius: 10px;
-  background: #f2fbf7;
-  color: #00b578;
+.fa-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  padding: 6px 14px 8px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: thin;
 }
 
-.fa-status-icon .fa-waixingren { width: 22px; height: 22px; }
-.fa-status-title { font-size: 13.5px; font-weight: 600; }
+.fa-body::-webkit-scrollbar { width: 6px; }
+.fa-body::-webkit-scrollbar-thumb { border-radius: 999px; background: #d9dde3; }
 
-.fa-status-desc {
-  margin-top: 2px;
-  color: #98a2ad;
-  font-size: 11.5px;
-  line-height: 1.55;
-}
-
-.fa-sec {
-  margin-top: 14px;
-  padding-top: 12px;
-  border-top: 1px solid #f1f3f5;
-  color: #98a2ad;
-  font-size: 11px;
-  letter-spacing: .5px;
-}
+.fa-feature-list { display: flex; flex-direction: column; }
 
 .fa-feature-row {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  padding-top: 10px;
+  min-height: 40px;
+  padding: 4px 0;
 }
 
-.fa-feature-copy { min-width: 0; }
-.fa-feature-title { color: #26303b; font-size: 13px; font-weight: 600; }
+.fa-feature-row + .fa-feature-row { border-top: 1px solid #f3f5f7; }
 
-.fa-feature-desc {
-  margin-top: 2px;
+.fa-feature-name {
+  min-width: 0;
+  overflow: hidden;
+  color: #26303b;
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.4;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.fa-action {
+  width: 100%;
+  margin: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.fa-action:hover,
+.fa-action:hover .fa-chevron { color: #00a36c; }
+
+.fa-chevron {
+  flex: none;
   color: #98a2ad;
-  font-size: 11.5px;
-  line-height: 1.5;
+  font-size: 18px;
+  line-height: 1;
 }
 
 .fa-switch {
@@ -241,14 +251,6 @@
 .fa-switch:focus-visible {
   outline: 2px solid rgba(0, 181, 120, .3);
   outline-offset: 2px;
-}
-
-.fa-placeholder {
-  margin-top: 12px;
-  padding-top: 10px;
-  border-top: 1px solid #f1f3f5;
-  color: #b3bcc5;
-  font-size: 12px;
 }
 
 @media (prefers-reduced-motion: reduce) {

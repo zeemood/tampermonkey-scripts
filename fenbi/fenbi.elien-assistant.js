@@ -1,18 +1,25 @@
 // ==UserScript==
 // @name         Elien助手
 // @namespace    local.elien.assistant
-// @version      0.2.0
-// @description  Elien助手：悬浮按钮与练习题目复制
+// @version      0.3.0
+// @description  Elien助手：悬浮按钮、题目复制与悬浮查词
 // @match        https://spa.fenbi.com/*
 // @match        https://www.fenbi.com/spa/tiku/*
 // @run-at       document-idle
 // @icon         https://www.fenbi.com/favicon.ico
 // @require      https://gh-proxy.org/https://github.com/zeemood/tampermonkey-scripts/blob/feature/elien-assistant/fenbi/modules/ti-copier.js
+// @require      https://gh-proxy.org/https://github.com/zeemood/tampermonkey-scripts/blob/feature/elien-assistant/fenbi/modules/webdav.js
+// @require      https://gh-proxy.org/https://github.com/zeemood/tampermonkey-scripts/blob/feature/elien-assistant/fenbi/modules/hover-dict.js
 // @grant        GM_getValue
 // @grant        GM_setValue
+// @grant        GM_deleteValue
 // @grant        GM_getResourceText
+// @grant        GM_xmlhttpRequest
+// @connect      *
 // @resource     elienAssistantCss https://gh-proxy.org/https://github.com/zeemood/tampermonkey-scripts/blob/feature/elien-assistant/fenbi/styles/elien-assistant.css
 // @resource     elienTiCopierCss https://gh-proxy.org/https://github.com/zeemood/tampermonkey-scripts/blob/feature/elien-assistant/fenbi/styles/ti-copier.css
+// @resource     elienWebdavCss https://gh-proxy.org/https://github.com/zeemood/tampermonkey-scripts/blob/feature/elien-assistant/fenbi/styles/webdav.css
+// @resource     elienHoverDictCss https://gh-proxy.org/https://github.com/zeemood/tampermonkey-scripts/blob/feature/elien-assistant/fenbi/styles/hover-dict.css
 // @license      MIT
 // @noframes
 // ==/UserScript==
@@ -21,7 +28,7 @@
   'use strict';
 
   const HOST_ID = 'elien-assistant-host';
-  const VERSION = '0.2.0';
+  const VERSION = '0.3.0';
   const POS_KEY = 'fa-fab-position-v1';
   const FAB_SIZE = 56;
   const EDGE = 16;
@@ -32,6 +39,9 @@
   const CSS_RESOURCE_NAME = 'elienAssistantCss';
   const TI_COPIER_CSS_RESOURCE_NAME = 'elienTiCopierCss';
   const TI_COPIER_SETTING_KEY = 'fa.feature.ti-copier';
+  const WEBDAV_CSS_RESOURCE_NAME = 'elienWebdavCss';
+  const HOVER_DICT_CSS_RESOURCE_NAME = 'elienHoverDictCss';
+  const HOVER_DICT_SETTING_KEY = 'fa.feature.hover-dict';
 
   const clamp = (value, min, max) => Math.min(max, Math.max(min, value));
 
@@ -101,6 +111,54 @@
     } catch (err) {
       console.warn('[Elien助手] 复制题目模块加载失败', err);
       return false;
+    }
+  }
+
+  function moduleApi(name) {
+    try {
+      return globalThis.__ElienAssistantModules && globalThis.__ElienAssistantModules[name];
+    } catch (err) {
+      return null;
+    }
+  }
+
+  function isHoverDictEnabled() {
+    try {
+      const value = GM_getValue(HOVER_DICT_SETTING_KEY, true);
+      return !(value === false || value === 'false' || value === 0 || value === '0');
+    } catch (err) {
+      return true;
+    }
+  }
+
+  function saveHoverDictEnabled(enabled) {
+    try {
+      GM_setValue(HOVER_DICT_SETTING_KEY, !!enabled);
+    } catch (err) {
+      // 存储不可用时仅在当前页面生效。
+    }
+  }
+
+  function syncHoverDict(enabled) {
+    const module = moduleApi('hoverDict');
+    if (!module) return false;
+    try {
+      if (enabled) module.enable();
+      else module.disable();
+      return true;
+    } catch (err) {
+      console.warn('[Elien助手] 悬浮查词模块加载失败', err);
+      return false;
+    }
+  }
+
+  function configureWebdav() {
+    const module = moduleApi('webdav');
+    if (!module || typeof module.configure !== 'function') return;
+    try {
+      module.configure(GM_getResourceText(WEBDAV_CSS_RESOURCE_NAME) || '');
+    } catch (err) {
+      console.warn('[Elien助手] WebDAV 模块加载失败', err);
     }
   }
 
@@ -202,6 +260,7 @@
     if (panelOpen || !root || !fab) return;
     panelOpen = true;
     const copyEnabled = isTiCopierEnabled();
+    const dictEnabled = isHoverDictEnabled();
 
     panel = document.createElement('section');
     panel.id = 'fa-panel';
@@ -217,35 +276,55 @@
         <button class="fa-close" type="button" aria-label="关闭">✕</button>
       </div>
       <div class="fa-body">
-        <div class="fa-status">
-          <span class="fa-status-icon">${WAIXINGREN_SVG}</span>
-          <div>
-            <div class="fa-status-title">悬浮球骨架已运行</div>
-            <div class="fa-status-desc">点击打开，拖动后自动吸附左右边缘。</div>
+        <div class="fa-feature-list">
+          <div class="fa-feature-row">
+            <span class="fa-feature-name">复制题目按钮</span>
+            <button class="fa-switch" type="button" role="switch" data-feature="ti-copier" aria-label="复制题目按钮" aria-checked="${copyEnabled}">
+              <span class="fa-switch-thumb" aria-hidden="true"></span>
+            </button>
           </div>
-        </div>
-        <div class="fa-sec">功能开关</div>
-        <div class="fa-feature-row">
-          <div class="fa-feature-copy">
-            <div class="fa-feature-title">复制题目按钮</div>
-            <div class="fa-feature-desc">解析页题号栏显示复制按钮，复制题干、选项和解析。</div>
+          <div class="fa-feature-row">
+            <span class="fa-feature-name">悬浮查词</span>
+            <button class="fa-switch" type="button" role="switch" data-feature="hover-dict" aria-label="悬浮查词" aria-checked="${dictEnabled}">
+              <span class="fa-switch-thumb" aria-hidden="true"></span>
+            </button>
           </div>
-          <button class="fa-switch" type="button" role="switch" aria-label="复制题目按钮" aria-checked="${copyEnabled}">
-            <span class="fa-switch-thumb" aria-hidden="true"></span>
+          <button class="fa-feature-row fa-action" type="button" data-action="wordbook">
+            <span class="fa-feature-name">生词本</span>
+            <span class="fa-chevron" aria-hidden="true">›</span>
+          </button>
+          <button class="fa-feature-row fa-action" type="button" data-action="webdav">
+            <span class="fa-feature-name">WebDAV设置</span>
+            <span class="fa-chevron" aria-hidden="true">›</span>
           </button>
         </div>
-        <div class="fa-placeholder">更多功能将在这里接入。</div>
       </div>
     `;
     panel.addEventListener('pointerdown', (e) => e.stopPropagation());
     panel.addEventListener('click', (e) => e.stopPropagation());
     panel.querySelector('.fa-close').addEventListener('click', closePanel);
-    panel.querySelector('.fa-switch').addEventListener('click', () => {
-      const switchEl = panel.querySelector('.fa-switch');
-      const next = switchEl.getAttribute('aria-checked') !== 'true';
-      switchEl.setAttribute('aria-checked', String(next));
-      saveTiCopierEnabled(next);
-      syncTiCopier(next);
+    panel.querySelectorAll('.fa-switch').forEach((switchEl) => {
+      switchEl.addEventListener('click', () => {
+        const next = switchEl.getAttribute('aria-checked') !== 'true';
+        switchEl.setAttribute('aria-checked', String(next));
+        if (switchEl.getAttribute('data-feature') === 'ti-copier') {
+          saveTiCopierEnabled(next);
+          syncTiCopier(next);
+        } else {
+          saveHoverDictEnabled(next);
+          syncHoverDict(next);
+        }
+      });
+    });
+    panel.querySelector('[data-action="wordbook"]').addEventListener('click', () => {
+      const module = moduleApi('hoverDict');
+      closePanel();
+      if (module && typeof module.openWordbook === 'function') module.openWordbook();
+    });
+    panel.querySelector('[data-action="webdav"]').addEventListener('click', () => {
+      const module = moduleApi('webdav');
+      closePanel();
+      if (module && typeof module.openSettings === 'function') module.openSettings();
     });
 
     root.appendChild(panel);
@@ -407,7 +486,13 @@
       setTimeout(handleViewportChange, 120);
     }, { passive: true });
 
+    const hoverDict = moduleApi('hoverDict');
+    if (hoverDict && typeof hoverDict.configure === 'function') {
+      hoverDict.configure(GM_getResourceText(HOVER_DICT_CSS_RESOURCE_NAME) || '');
+    }
+    configureWebdav();
     syncTiCopier(isTiCopierEnabled());
+    syncHoverDict(isHoverDictEnabled());
   }
 
   function boot() {

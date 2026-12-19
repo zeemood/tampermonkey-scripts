@@ -9,7 +9,7 @@
 // @grant        GM_getValue
 // @grant        GM_setValue
 // @grant        GM_getResourceText
-// @resource     elienAssistantCss https://gh-proxy.org/https://github.com/zeemood/tampermonkey-scripts/blob/elien-assistant/fenbi/styles/elien-assistant.css
+// @resource     elienAssistantCss https://gh-proxy.org/https://github.com/zeemood/tampermonkey-scripts/blob/feature/elien-assistant/fenbi/styles/elien-assistant.css
 // @license      MIT
 // @noframes
 // ==/UserScript==

@@ -7,6 +7,7 @@
   const WORDBOOK_FILE = 'wordbook.json';
   const WORDBOOK_IMPORT_MAX = 10 * 1024 * 1024;
   const QUERY_BASE = 'https://www.zdic.net/hans/';
+  const PEOPLE_SEARCH_URL = 'http://search.people.cn/search-platform/front/search';
   const QUERY_TIMEOUT = 8000;
   const CACHE_TTL = 30 * 24 * 60 * 60 * 1000;
   const CACHE_MAX = 500;
@@ -37,7 +38,7 @@
   let pageFile = null;
   let pageOpen = false;
   let pageQuery = '';
-  let pageSortMode = 'recent';
+  let pageSortMode = 'frequency';
   let pageSelected = '';
   let selectionTimer = 0;
   let holdSelectionUntil = 0;
@@ -352,7 +353,9 @@
   function getCached(word) {
     const item = loadCache()[word];
     if (!item || Date.now() - item.ts > CACHE_TTL) return null;
-    return item.data || null;
+    const data = item.data || null;
+    if (!data || !Array.isArray(data.peopleUsage)) return null;
+    return data;
   }
 
   function saveCache(word, data) {
@@ -366,9 +369,120 @@
     gmSet(CACHE_KEY, JSON.stringify(dataCache));
   }
 
-  function lookupOnline(word) {
-    if (inflight.has(word)) return inflight.get(word);
-    const request = new Promise((resolve) => {
+  function stripMarkup(value) {
+    const raw = String(value == null ? '' : value).replace(/<br\s*\/?>/gi, ' ').replace(/<[^>]*>/g, '');
+    try {
+      const area = document.createElement('textarea');
+      area.innerHTML = raw;
+      return clean(area.value);
+    } catch (err) {
+      return clean(raw);
+    }
+  }
+
+  function safeExternalUrl(value) {
+    try {
+      const url = new URL(String(value || ''), location.href);
+      return url.protocol === 'http:' || url.protocol === 'https:' ? url.href : '';
+    } catch (err) {
+      return '';
+    }
+  }
+
+  function peoplePaperName(record) {
+    const url = String(record && record.url ? record.url : '');
+    if (/paper\.people\.com\.cn\/rmrbhwb\//i.test(url)) return '人民日报海外版';
+    if (/paper\.people\.com\.cn\/rmrb\//i.test(url)) return '人民日报';
+    if (/paper\.people\.com\.cn/i.test(url)) return '人民日报社报刊';
+    if (record && record.domain) return String(record.domain).replace(/^www\./i, '');
+    return '人民网';
+  }
+
+  function peopleSnippet(value, word) {
+    const text = stripMarkup(value);
+    const index = text.indexOf(word);
+    if (index < 0) return '';
+    const start = Math.max(0, index - 44);
+    const end = Math.min(text.length, index + word.length + 72);
+    const core = text.slice(start, end).replace(/^[，。；：、\s]+/, '');
+    return (start > 0 ? '…' : '') + core + (end < text.length ? '…' : '');
+  }
+
+  function parsePeopleUsage(text, word) {
+    let payload;
+    try { payload = JSON.parse(String(text || '')); } catch (err) { return []; }
+    const records = payload && payload.data && Array.isArray(payload.data.records)
+      ? payload.data.records : [];
+    const items = [];
+    const seen = new Set();
+    for (const record of records) {
+      const snippet = peopleSnippet(record.content || record.contentOriginal, word);
+      if (!snippet || seen.has(snippet)) continue;
+      seen.add(snippet);
+      items.push({
+        title: stripMarkup(record.title || record.sourcetitle || ''),
+        source: peoplePaperName(record),
+        date: formatDate(record.displayTime || record.inputTime),
+        snippet,
+        url: safeExternalUrl(record.url),
+      });
+      if (items.length >= 3) break;
+    }
+    return items;
+  }
+
+  function peopleSearchRequest(word, type, limit) {
+    return new Promise((resolve) => {
+      if (typeof GM_xmlhttpRequest !== 'function') {
+        resolve([]);
+        return;
+      }
+      const body = JSON.stringify({
+        key: word,
+        page: 1,
+        limit,
+        hasTitle: true,
+        hasContent: true,
+        isFuzzy: false,
+        type,
+        sortType: 2,
+        startTime: 0,
+        endTime: 0,
+        belongsId: [],
+      });
+      try {
+        GM_xmlhttpRequest({
+          method: 'POST',
+          url: PEOPLE_SEARCH_URL,
+          headers: {
+            'Content-Type': 'application/json;charset=utf-8',
+          },
+          data: body,
+          timeout: QUERY_TIMEOUT,
+          onload(res) {
+            if (!res || !res.responseText || (res.status && res.status >= 400)) {
+              resolve([]);
+              return;
+            }
+            resolve(parsePeopleUsage(res.responseText, word));
+          },
+          onerror() { resolve([]); },
+          ontimeout() { resolve([]); },
+        });
+      } catch (err) {
+        resolve([]);
+      }
+    });
+  }
+
+  function lookupPeopleUsage(word) {
+    return peopleSearchRequest(word, 3, 10).then((items) => {
+      return items.length ? items : peopleSearchRequest(word, 0, 6);
+    });
+  }
+
+  function lookupZdic(word) {
+    return new Promise((resolve) => {
       if (typeof GM_xmlhttpRequest !== 'function') {
         resolve(null);
         return;
@@ -393,6 +507,18 @@
         resolve(null);
       }
     });
+  }
+
+  function lookupOnline(word) {
+    if (inflight.has(word)) return inflight.get(word);
+    const request = Promise.all([lookupZdic(word), lookupPeopleUsage(word)]).then(([zdic, peopleUsage]) => {
+      if (!zdic && !peopleUsage.length) return null;
+      const data = zdic || {
+        word, source: '汉典', pinyin: '', explanation: '', usage: '',
+        derivation: '', example: '', similar: '', opposite: '',
+      };
+      return Object.assign({}, data, { peopleUsage });
+    });
     inflight.set(word, request);
     request.then(() => inflight.delete(word), () => inflight.delete(word));
     return request;
@@ -410,12 +536,52 @@
     };
   }
 
+  function normalizePaperSources(raw, fallbackTime) {
+    const list = Array.isArray(raw) ? raw : [];
+    const map = new Map();
+    list.forEach((input) => {
+      const source = typeof input === 'string' ? { name: input } : input;
+      if (!source || typeof source !== 'object') return;
+      const name = clean(source.name || source.title || source.source || '').slice(0, 160);
+      const key = clean(source.key || name).slice(0, 300);
+      if (!name && !key) return;
+      const addedAt = Number(source.addedAt || source.updatedTime) || Number(fallbackTime) || 0;
+      const current = map.get(key);
+      if (current) {
+        if ((!current.name || /^未识别试卷/.test(current.name)) && name && !/^未识别试卷/.test(name)) {
+          current.name = name;
+        }
+        if (addedAt && (!current.addedAt || addedAt < current.addedAt)) current.addedAt = addedAt;
+        return;
+      }
+      map.set(key, { name: name || key, key, addedAt });
+    });
+    return Array.from(map.values());
+  }
+
+  function mergePaperSources(first, second) {
+    return normalizePaperSources(
+      normalizePaperSources(first).concat(normalizePaperSources(second)),
+      0
+    );
+  }
+
+  function paperSourceCount(item) {
+    return normalizePaperSources(item && item.paperSources).length;
+  }
+
   function normalizeDoc(raw) {
     const doc = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {};
     const words = Array.isArray(doc.words)
       ? doc.words
         .filter((item) => item && typeof item === 'object' && typeof item.word === 'string' && clean(item.word))
-        .map((item) => Object.assign({}, item, { word: clean(item.word) }))
+        .map((item) => Object.assign({}, item, {
+          word: clean(item.word),
+          paperSources: normalizePaperSources(
+            item.paperSources || item.examSources,
+            item.updatedTime || item.addedAt
+          ),
+        }))
       : [];
     const deleted = {};
     if (doc.deleted && typeof doc.deleted === 'object' && !Array.isArray(doc.deleted)) {
@@ -472,13 +638,27 @@
       const word = clean(item.word);
       if (word) map.set(word, Object.assign({}, item, { word }));
     });
+    function mergeWordEntries(first, second) {
+      const firstTime = Number(first.updatedTime) || 0;
+      const secondTime = Number(second.updatedTime) || 0;
+      const primary = secondTime > firstTime ? second : first;
+      const fallback = primary === first ? second : first;
+      const merged = Object.assign({}, fallback, primary, {
+        word: clean(primary.word || fallback.word),
+        paperSources: mergePaperSources(first.paperSources, second.paperSources),
+      });
+      const added = [Number(first.addedAt) || 0, Number(second.addedAt) || 0].filter((time) => time > 0);
+      if (added.length) merged.addedAt = Math.min.apply(null, added);
+      const updated = [firstTime, secondTime].filter((time) => time > 0);
+      if (updated.length) merged.updatedTime = Math.max.apply(null, updated);
+      return merged;
+    }
+
     remote.words.forEach((item) => {
       const word = clean(item.word);
       if (!word) return;
       const current = map.get(word);
-      if (!current || (item.updatedTime || 0) > (current.updatedTime || 0)) {
-        map.set(word, Object.assign({}, item, { word }));
-      }
+      map.set(word, current ? mergeWordEntries(current, Object.assign({}, item, { word })) : Object.assign({}, item, { word }));
     });
 
     const words = Array.from(map.values()).filter((item) => {
@@ -609,9 +789,62 @@
       });
   }
 
-  function isInWordbook(word) {
+  const BAD_PAPER_TITLE = {
+    '': 1, null: 1, undefined: 1, '粉笔': 1, '粉笔网': 1, '粉笔题库': 1,
+    '题库': 1, '首页': 1, '练习': 1, '答题卡': 1, '解析': 1,
+  };
+
+  function cleanPaperTitle(value) {
+    let title = clean(value || '');
+    title = title.replace(/\s*[-_|—]\s*粉笔.*$/i, '').replace(/^粉笔题库\s*[-_|—]\s*/i, '').trim();
+    if (!title || BAD_PAPER_TITLE[title] || title.length > 160) return '';
+    if (/第\s*\d+\s*(?:[-—~～至]\s*\d+\s*)?题/.test(title)) return '';
+    return title;
+  }
+
+  function paperIdFromUrl() {
+    let href = location.pathname + location.search;
+    try { href = decodeURIComponent(href); } catch (err) { /* 使用原地址 */ }
+    const exercise = href.match(/\/exercise\/(?!answercard\/)([^?&#/\s]+)/);
+    if (exercise) return exercise[1];
+    const param = href.match(/[?&](?:examId|paperId)=([^&#]+)/i);
+    return param ? param[1] : '';
+  }
+
+  function readPaperTitle() {
+    const selectors = [
+      '.header-title', '.paper-name', '.header-center .title', '.exam-title', '.paper-title',
+      '.exam-name', '[class*="exam-title"]', '[class*="paper-title"]',
+    ];
+    for (const selector of selectors) {
+      let nodes;
+      try { nodes = document.querySelectorAll(selector); } catch (err) { nodes = []; }
+      const limit = Math.min(nodes.length, 6);
+      for (let i = 0; i < limit; i++) {
+        const node = nodes[i];
+        if (node.closest && node.closest('#elien-assistant-host, #elien-dict-host, #elien-wordbook-page-host')) continue;
+        const title = cleanPaperTitle(node.getAttribute('title')) || cleanPaperTitle(node.textContent);
+        if (title) return title;
+      }
+    }
+    return cleanPaperTitle(document.title);
+  }
+
+  function currentPaperInfo() {
+    const id = paperIdFromUrl();
+    const title = readPaperTitle();
+    const name = title || (id ? '未识别试卷（' + id + '）' : '未识别试卷');
+    const key = id ? 'id:' + id : (title ? 'name:' + title : 'path:' + location.pathname);
+    return { name, key };
+  }
+
+  function findWordbookEntry(word) {
     const target = clean(word);
-    return loadWordbook().words.some((item) => clean(item.word) === target);
+    return loadWordbook().words.find((item) => clean(item.word) === target) || null;
+  }
+
+  function isInWordbook(word) {
+    return !!findWordbookEntry(word);
   }
 
   function addWordToWordbook(word, data) {
@@ -619,7 +852,22 @@
     if (!target || !data) return false;
     const doc = loadWordbook();
     const now = Date.now();
-    const existing = doc.words.find((item) => clean(item.word) === target);
+    const existingIndex = doc.words.findIndex((item) => clean(item.word) === target);
+    const existing = existingIndex >= 0 ? doc.words[existingIndex] : null;
+    const paper = currentPaperInfo();
+    const paperSources = normalizePaperSources(existing && existing.paperSources, now);
+    let sourceAdded = false;
+    if (paper && paper.key) {
+      const found = paperSources.find((item) => item.key === paper.key);
+      if (found) {
+        if ((!found.name || /^未识别试卷/.test(found.name)) && paper.name && !/^未识别试卷/.test(paper.name)) {
+          found.name = paper.name;
+        }
+      } else {
+        paperSources.push({ name: paper.name, key: paper.key, addedAt: now });
+        sourceAdded = true;
+      }
+    }
     const entry = Object.assign({}, existing || {}, {
       word: target,
       updatedTime: now,
@@ -632,14 +880,15 @@
       similar: data.similar || '',
       opposite: data.opposite || '',
       source: data.source || '',
+      paperSources,
     });
-    if (existing) doc.words[doc.words.indexOf(existing)] = entry;
+    if (existing) doc.words[existingIndex] = entry;
     else doc.words.push(entry);
     delete doc.deleted[target];
     doc.exportedAt = new Date().toISOString();
     persistWordbook();
     if (pageOpen) renderWordbookPage();
-    return true;
+    return { added: !existing, sourceAdded, sourceCount: paperSources.length };
   }
 
   function removeWordFromWordbook(word) {
@@ -768,18 +1017,56 @@
 
   function refreshTipState() {
     if (!tipEl || !currentWord) return;
-    const inBook = isInWordbook(currentWord);
+    const entry = findWordbookEntry(currentWord);
+    const inBook = !!entry;
+    const sources = entry ? normalizePaperSources(entry.paperSources) : [];
+    const paper = currentPaperInfo();
+    const currentPaperSaved = !!paper.key && sources.some((item) => item.key === paper.key);
     const add = tipEl.querySelector('.ed-add');
     const status = tipEl.querySelector('.ed-add-status');
     const canAdd = !!currentData;
-    add.disabled = inBook || !canAdd;
-    add.textContent = inBook ? '已加入' : '加入生词本';
-    status.textContent = tipStatusWord === currentWord ? tipStatusText : (inBook ? '已在生词本' : '');
+    add.disabled = !canAdd || (inBook && currentPaperSaved);
+    add.textContent = !inBook ? '加入生词本' : (currentPaperSaved ? '已收藏' : '添加来源');
+    const fallbackStatus = !inBook
+      ? '将记录来源：' + paper.name
+      : currentPaperSaved
+        ? '已记录 ' + sources.length + ' 套试卷来源 · 当前试卷已收藏'
+        : '已记录 ' + sources.length + ' 套 · 新增：' + paper.name;
+    status.textContent = tipStatusWord === currentWord
+      ? tipStatusText
+      : fallbackStatus;
+    status.title = status.textContent;
   }
 
   function sectionHtml(label, value) {
     return '<div class="ed-sec"><span class="ed-key">' + esc(label) +
       '</span><span class="ed-val">' + esc(value) + '</span></div>';
+  }
+
+  function highlightSnippet(text, word) {
+    const safeText = esc(text || '');
+    const safeWord = esc(word || '');
+    if (!safeWord) return safeText;
+    return safeText.split(safeWord).join('<mark>' + safeWord + '</mark>');
+  }
+
+  function peopleUsageHtml(items, word) {
+    if (!Array.isArray(items) || !items.length) return '';
+    const cards = items.map((item) => {
+      const href = safeExternalUrl(item && item.url);
+      const source = esc((item && item.source) || '人民网');
+      const date = item && item.date ? ' · ' + esc(item.date) : '';
+      const meta = href
+        ? '<a href="' + esc(href) + '" target="_blank" rel="noopener noreferrer">' + source + '</a>' + date
+        : source + date;
+      return '<div class="ed-people-item">' +
+        '<div class="ed-people-quote">' + highlightSnippet(item && item.snippet, word) + '</div>' +
+        '<div class="ed-people-meta">' + meta + '</div>' +
+      '</div>';
+    }).join('');
+    return '<div class="ed-people">' +
+      '<div class="ed-people-title"><span>人民网用法</span><span>' + items.length + ' 条</span></div>' +
+      cards + '</div>';
   }
 
   function renderTip(word, data) {
@@ -800,6 +1087,7 @@
       if (usage) html += sectionHtml('用法', usage);
       if (currentData.derivation) html += sectionHtml('出处', currentData.derivation);
       if (currentData.example) html += sectionHtml('例句', currentData.example);
+      html += peopleUsageHtml(currentData.peopleUsage, word);
       if (currentData.similar || currentData.opposite) {
         const parts = [];
         if (currentData.similar) parts.push('近义：' + currentData.similar);
@@ -975,15 +1263,18 @@
     event.stopPropagation();
     const word = currentWord;
     const data = currentData;
-    addWordToWordbook(word, data);
-    setTipStatus('已加入本地生词本');
+    const result = addWordToWordbook(word, data);
+    const savedText = result && result.added
+      ? '已加入本地生词本（' + result.sourceCount + ' 套来源）'
+      : '已新增试卷来源，共 ' + (result && result.sourceCount ? result.sourceCount : 0) + ' 套';
+    setTipStatus(savedText);
 
     if (hasWebdav()) {
       setTipStatus('同步中…');
       syncWordbook().then((result) => {
         if (currentWord !== word) return;
-        if (result.ok) setTipStatus('已同步');
-        else if (result.skipped) setTipStatus('已加入本地生词本');
+        if (result.ok) setTipStatus('已同步，共 ' + (result.count || 0) + ' 词');
+        else if (result.skipped) setTipStatus(savedText);
         else setTipStatus('同步失败');
       }).catch((err) => {
         if (currentWord === word) setTipStatus('同步失败：' + errorText(err));
@@ -1106,6 +1397,7 @@
             '<input type="search" placeholder="搜索词语、拼音或释义" autocomplete="off">' +
           '</label>' +
           '<select class="ewb-sort" aria-label="排序方式">' +
+            '<option value="frequency">来源最多</option>' +
             '<option value="recent">最近添加</option>' +
             '<option value="word">按词语排序</option>' +
           '</select>' +
@@ -1125,6 +1417,7 @@
     pageDetail = pageRoot.querySelector('.ewb-detail');
     pageSearch = pageRoot.querySelector('.ewb-search input');
     pageSort = pageRoot.querySelector('.ewb-sort');
+    pageSort.value = pageSortMode;
     pageCount = pageRoot.querySelector('.ewb-count');
     pageStatus = pageRoot.querySelector('.ewb-status');
     pageSync = pageRoot.querySelector('.ewb-sync');
@@ -1215,12 +1508,19 @@
     const query = pageQuery.toLowerCase();
     const words = doc.words.filter((item) => {
       if (!query) return true;
-      return [item.word, item.pinyin, item.explanation, item.usage, item.derivation]
+      const paperNames = normalizePaperSources(item.paperSources).map((source) => source.name).join(' ');
+      return [item.word, item.pinyin, item.explanation, item.usage, item.derivation, paperNames]
         .join(' ').toLowerCase().indexOf(query) >= 0;
     });
     words.sort((a, b) => {
       if (pageSortMode === 'word') return String(a.word || '').localeCompare(String(b.word || ''), 'zh-Hans-CN');
-      return (b.addedAt || b.updatedTime || 0) - (a.addedAt || a.updatedTime || 0);
+      if (pageSortMode === 'frequency') {
+        const diff = paperSourceCount(b) - paperSourceCount(a);
+        if (diff) return diff;
+      }
+      const recent = (b.addedAt || b.updatedTime || 0) - (a.addedAt || a.updatedTime || 0);
+      if (recent) return recent;
+      return String(a.word || '').localeCompare(String(b.word || ''), 'zh-Hans-CN');
     });
     return words;
   }
@@ -1261,10 +1561,12 @@
       meaning.textContent = item.explanation || '暂无释义';
       button.appendChild(meaning);
 
-      const date = document.createElement('span');
-      date.className = 'ewb-item-date';
-      date.textContent = formatDate(item.addedAt || item.updatedTime);
-      button.appendChild(date);
+      const count = document.createElement('span');
+      const sourceCount = paperSourceCount(item);
+      count.className = 'ewb-item-count' + (sourceCount ? '' : ' is-zero');
+      count.textContent = sourceCount ? sourceCount + ' 套' : '无来源';
+      count.title = '来自 ' + sourceCount + ' 套试卷';
+      button.appendChild(count);
       fragment.appendChild(button);
     });
     pageList.appendChild(fragment);
@@ -1293,6 +1595,19 @@
     if (item.opposite) sections += detailSection('反义', item.opposite);
     if (!sections) sections = '<div class="ewb-section"><p>暂无更多释义。</p></div>';
     const added = formatDate(item.addedAt || item.updatedTime);
+    const paperSources = normalizePaperSources(item.paperSources);
+    const paperHtml = paperSources.length
+      ? '<div class="ewb-paper-block">' +
+          '<div class="ewb-paper-head"><span>试卷来源</span><b>' + paperSources.length + ' 套</b></div>' +
+          '<div class="ewb-paper-list">' + paperSources.map((source) => {
+            const date = formatDate(source.addedAt);
+            return '<div class="ewb-paper-item">' +
+              '<span class="ewb-paper-name">' + esc(source.name || source.key) + '</span>' +
+              (date ? '<span class="ewb-paper-date">' + esc(date) + '</span>' : '') +
+            '</div>';
+          }).join('') + '</div>' +
+        '</div>'
+      : '<div class="ewb-paper-empty">尚未记录试卷来源</div>';
     pageDetail.innerHTML =
       '<article class="ewb-card">' +
         '<div class="ewb-detail-head">' +
@@ -1301,7 +1616,8 @@
           '</div>' +
           '<button class="ewb-delete" type="button" data-action="delete" data-word="' + esc(item.word) + '">删除</button>' +
         '</div>' +
-        (added ? '<div class="ewb-detail-meta">加入于 ' + esc(added) + ' · 来源 ' + esc(item.source || '汉典') + '</div>' : '') +
+        (added ? '<div class="ewb-detail-meta">加入于 ' + esc(added) + ' · 词典来源 ' + esc(item.source || '汉典') + '</div>' : '') +
+        paperHtml +
         '<div class="ewb-sections">' + sections + '</div>' +
       '</article>';
   }

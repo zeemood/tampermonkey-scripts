@@ -1,11 +1,12 @@
 // ==UserScript==
 // @name         Elien助手
 // @namespace    local.elien.assistant
-// @version      0.1.1
+// @version      0.1.2
 // @description  Elien助手：可吸附悬浮按钮骨架
 // @match        https://spa.fenbi.com/*
 // @match        https://www.fenbi.com/spa/tiku/*
 // @run-at       document-idle
+// @icon         https://www.fenbi.com/favicon.ico
 // @grant        GM_getValue
 // @grant        GM_setValue
 // @grant        GM_getResourceText
@@ -18,9 +19,9 @@
   'use strict';
 
   const HOST_ID = 'elien-assistant-host';
-  const VERSION = '0.1.1';
+  const VERSION = '0.1.2';
   const POS_KEY = 'fa-fab-position-v1';
-  const FAB_SIZE = 44;
+  const FAB_SIZE = 56;
   const EDGE = 16;
   const PANEL_GAP = 12;
   const DRAG_THRESHOLD = 6;

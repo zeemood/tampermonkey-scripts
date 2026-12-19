@@ -10,8 +10,8 @@
 
 .fa-waixingren {
   display: block;
-  width: 28px;
-  height: 28px;
+  width: 46px;
+  height: 46px;
   flex: none;
   pointer-events: none;
 }
@@ -20,8 +20,8 @@
   position: fixed;
   left: 0;
   top: 0;
-  width: 44px;
-  height: 44px;
+  width: 56px;
+  height: 56px;
   margin: 0;
   padding: 0;
   border: 1px solid #e3e7ec;

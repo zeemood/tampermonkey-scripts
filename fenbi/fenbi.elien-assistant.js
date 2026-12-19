@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         Elien助手
 // @namespace    local.elien.assistant
-// @version      0.3.0
-// @description  Elien助手：悬浮按钮、题目复制与悬浮查词
+// @version      0.4.0
+// @description  Elien助手：悬浮按钮、题目复制、划词查词与生词本
 // @match        https://spa.fenbi.com/*
 // @match        https://www.fenbi.com/spa/tiku/*
 // @run-at       document-idle
@@ -28,7 +28,7 @@
   'use strict';
 
   const HOST_ID = 'elien-assistant-host';
-  const VERSION = '0.3.0';
+  const VERSION = '0.4.0';
   const POS_KEY = 'fa-fab-position-v1';
   const FAB_SIZE = 56;
   const EDGE = 16;
@@ -147,7 +147,7 @@
       else module.disable();
       return true;
     } catch (err) {
-      console.warn('[Elien助手] 悬浮查词模块加载失败', err);
+      console.warn('[Elien助手] 划词查词模块加载失败', err);
       return false;
     }
   }
@@ -284,8 +284,8 @@
             </button>
           </div>
           <div class="fa-feature-row">
-            <span class="fa-feature-name">悬浮查词</span>
-            <button class="fa-switch" type="button" role="switch" data-feature="hover-dict" aria-label="悬浮查词" aria-checked="${dictEnabled}">
+            <span class="fa-feature-name">划词查词</span>
+            <button class="fa-switch" type="button" role="switch" data-feature="hover-dict" aria-label="划词查词" aria-checked="${dictEnabled}">
               <span class="fa-switch-thumb" aria-hidden="true"></span>
             </button>
           </div>
@@ -498,6 +498,20 @@
   function boot() {
     if (!document.body) {
       setTimeout(boot, 100);
+      return;
+    }
+    let wordbookPage = false;
+    try {
+      wordbookPage =
+        new URL(location.href).searchParams.get('elien') === 'wordbook' ||
+        location.hash === '#elien-wordbook';
+    } catch (err) { /* 忽略无效地址 */ }
+    if (wordbookPage) {
+      const dict = moduleApi('hoverDict');
+      if (dict && typeof dict.configure === 'function') {
+        dict.configure(GM_getResourceText(HOVER_DICT_CSS_RESOURCE_NAME) || '');
+      }
+      if (dict && typeof dict.mountWordbookPage === 'function') dict.mountWordbookPage();
       return;
     }
     init();

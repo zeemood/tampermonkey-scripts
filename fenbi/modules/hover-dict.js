@@ -9,22 +9,10 @@
   const QUERY_TIMEOUT = 8000;
   const CACHE_TTL = 30 * 24 * 60 * 60 * 1000;
   const CACHE_MAX = 500;
-  const HOVER_DELAY = 180;
-  const HIDE_DELAY = 180;
-  const ZONE_SEL = [
-    'app-ti', '.question-multiple', '.questions-single-container', '.ti-content',
-    '.solution-choice-container', '.question-choice-container', '.app-format-html',
-    '[class*="question"]', '[class*="option"]', '[class*="choice"]',
-    '[class*="stem"]', '[class*="material"]', '[class*="passage"]',
-    '[class*="ti-container"]', '[class*="tiku"]', '[class*="exercise"]', '[class*="practice"]',
-  ].join(',');
-  const STOP_WORDS = {
-    '这个': 1, '那个': 1, '我们': 1, '他们': 1, '你们': 1, '什么': 1, '这样': 1, '那样': 1,
-    '因为': 1, '所以': 1, '但是': 1, '如果': 1, '可以': 1, '没有': 1, '就是': 1, '已经': 1,
-    '一个': 1, '不是': 1, '这些': 1, '那些': 1, '以及': 1, '并且': 1, '而且': 1, '于是': 1,
-  };
-  const FUZZY_CH_RE = /[的了着过在是和与及或而就都也又很更最太把被对从向给让使能会要可不等中上下里时后前]/;
-  const HANZI_RE = /^[\u3400-\u9fff]+$/;
+  const SELECTION_DELAY = 260;
+  const SELECTION_MAX = 24;
+  const SELECTION_RE = /^[\u3400-\u9fff]+$/;
+  const EDGE_PUNCT_RE = /^[\s，。；：！？、,.!?;:'"“”‘’（）()《》〈〉【】\[\]{}—…·]+|[\s，。；：！？、,.!?;:'"“”‘’（）()《》〈〉【】\[\]{}—…·]+$/g;
 
   let cssText = '';
   let enabled = false;
@@ -32,18 +20,25 @@
   let shadow = null;
   let styleEl = null;
   let tipEl = null;
-  let bookMask = null;
-  let bookList = null;
-  let bookCount = null;
-  let bookStatus = null;
-  let bookOpen = false;
-  let hoverTimer = 0;
-  let pendingWord = '';
-  let pendingHit = null;
-  let hideTimer = 0;
+  let pageHost = null;
+  let pageShadow = null;
+  let pageStyleEl = null;
+  let pageRoot = null;
+  let pageList = null;
+  let pageDetail = null;
+  let pageSearch = null;
+  let pageSort = null;
+  let pageCount = null;
+  let pageStatus = null;
+  let pageSync = null;
+  let pageOpen = false;
+  let pageQuery = '';
+  let pageSortMode = 'recent';
+  let pageSelected = '';
+  let selectionTimer = 0;
+  let holdSelectionUntil = 0;
+  let pointerDownForSelection = false;
   let querySeq = 0;
-  let lastX = 0;
-  let lastY = 0;
   let currentWord = '';
   let currentData = null;
   let currentRange = null;
@@ -55,13 +50,6 @@
   let listenersAttached = false;
   let keyHandlerAttached = false;
   const inflight = new Map();
-
-  let segmenter = null;
-  try {
-    if (typeof Intl !== 'undefined' && typeof Intl.Segmenter === 'function') {
-      segmenter = new Intl.Segmenter('zh-CN', { granularity: 'word' });
-    }
-  } catch (err) { segmenter = null; }
 
   function esc(value) {
     return String(value == null ? '' : value).replace(/[&<>"']/g, (ch) => ({
@@ -93,10 +81,6 @@
     try { GM_setValue(key, value); } catch (err) { /* ignore */ }
   }
 
-  function isHanzi(ch) {
-    return /[\u3400-\u9fff]/.test(ch);
-  }
-
   function clamp(value, min, max) {
     return Math.min(max, Math.max(min, value));
   }
@@ -118,108 +102,39 @@
     }
   }
 
-  /* ================= 取词 ================= */
+  /* ================= 划词 ================= */
 
   function inContentZone(element) {
     if (!element || element.nodeType !== 1) return false;
-    if (element.closest('#elien-assistant-host, #elien-webdav-settings-host, #elien-dict-host')) return false;
-    if (element.closest('input, textarea, select, button, a, script, style, noscript, code, pre, [contenteditable="true"]')) return false;
-    return !!element.closest(ZONE_SEL);
+    if (element.closest('#elien-assistant-host, #elien-webdav-settings-host, #elien-dict-host, #elien-wordbook-page-host')) return false;
+    if (element.closest('input, textarea, select, button, script, style, noscript, code, pre, [contenteditable="true"]')) return false;
+    return !!element.closest('body');
   }
 
-  function caretAt(x, y) {
-    let node = null;
-    let offset = 0;
-    try {
-      if (document.caretRangeFromPoint) {
-        const range = document.caretRangeFromPoint(x, y);
-        if (range && range.startContainer && range.startContainer.nodeType === 3) {
-          node = range.startContainer;
-          offset = range.startOffset;
-        }
-      } else if (document.caretPositionFromPoint) {
-        const pos = document.caretPositionFromPoint(x, y);
-        if (pos && pos.offsetNode && pos.offsetNode.nodeType === 3) {
-          node = pos.offsetNode;
-          offset = pos.offset;
-        }
-      }
-    } catch (err) { return null; }
-    return node ? { node, offset } : null;
+  function elementForNode(node) {
+    if (!node) return null;
+    return node.nodeType === 1 ? node : node.parentElement;
   }
 
-  function hanziRunAt(text, offset) {
-    if (!text) return null;
-    const length = text.length;
-    let index = offset;
-    if (index >= length || !isHanzi(text.charAt(index))) index = offset - 1;
-    if (index < 0 || index >= length || !isHanzi(text.charAt(index))) return null;
-    let start = index;
-    let end = index + 1;
-    while (start > 0 && isHanzi(text.charAt(start - 1))) start--;
-    while (end < length && isHanzi(text.charAt(end))) end++;
-    return { text: text.slice(start, end), start, end };
+  function normalizeSelectedText(value) {
+    let word = String(value == null ? '' : value).replace(/\u00a0/g, ' ').replace(/\s+/g, '');
+    word = word.replace(EDGE_PUNCT_RE, '').trim();
+    if (!word || word.length > SELECTION_MAX || !SELECTION_RE.test(word)) return '';
+    return word;
   }
 
-  function segmentAt(run, relativeOffset) {
-    if (segmenter) {
-      let best = null;
-      const segments = Array.from(segmenter.segment(run.text));
-      for (const item of segments) {
-        const word = item.segment;
-        if (!HANZI_RE.test(word) || word.length < 2) continue;
-        const start = item.index;
-        const end = start + word.length;
-        let tier = 0;
-        if (relativeOffset > start && relativeOffset < end) tier = 3;
-        else if (relativeOffset === start) tier = 3;
-        else if (relativeOffset === end) tier = 2;
-        if (!tier) continue;
-        const score = tier * 100 + word.length;
-        if (!best || score > best.score) best = { word, start, end, score };
-      }
-      if (best) return best;
-    }
-
-    if (run.text.length >= 2 && run.text.length <= 4) {
-      if (STOP_WORDS[run.text] || FUZZY_CH_RE.test(run.text)) return null;
-      return { word: run.text, start: 0, end: run.text.length };
-    }
-    return null;
-  }
-
-  function pickWordFromText(text, offset) {
-    const run = hanziRunAt(text, offset);
-    if (!run) return null;
-    const offsets = [];
-    if (offset > run.start) offsets.push(offset);
-    offsets.push(offset);
-    if (offset > run.start) offsets.push(offset - 1);
-    for (const current of offsets) {
-      const relative = clamp(current - run.start, 0, run.text.length);
-      const hit = segmentAt(run, relative);
-      if (hit) {
-        return {
-          word: hit.word,
-          start: run.start + hit.start,
-          end: run.start + hit.end,
-          runStart: run.start,
-          runEnd: run.end,
-        };
-      }
-    }
-    return null;
-  }
-
-  function pickWordAt(x, y) {
-    const pos = caretAt(x, y);
-    if (!pos || !pos.node || pos.node.nodeType !== 3) return null;
-    const parent = pos.node.parentElement;
-    if (!parent || !inContentZone(parent)) return null;
-    const hit = pickWordFromText(pos.node.textContent || '', pos.offset);
-    if (!hit) return null;
-    hit.node = pos.node;
-    return hit;
+  function selectedTextRange() {
+    const selection = window.getSelection && window.getSelection();
+    if (!selection || !selection.rangeCount || selection.isCollapsed) return null;
+    let range;
+    try { range = selection.getRangeAt(0); } catch (err) { return null; }
+    if (!range || range.collapsed) return null;
+    const startEl = elementForNode(range.startContainer);
+    const endEl = elementForNode(range.endContainer);
+    if (!inContentZone(startEl) || !inContentZone(endEl)) return null;
+    const word = normalizeSelectedText(selection.toString());
+    if (!word) return null;
+    return { word, range: range.cloneRange() };
   }
 
   /* ================= 在线查词 ================= */
@@ -519,6 +434,11 @@
     return wordbookDoc;
   }
 
+  function reloadWordbook() {
+    wordbookDoc = normalizeDoc(parseJson(gmGet(WORDBOOK_KEY, null)));
+    return wordbookDoc;
+  }
+
   function persistWordbook() {
     gmSet(WORDBOOK_KEY, JSON.stringify(wordbookDoc));
   }
@@ -589,7 +509,7 @@
     delete doc.deleted[target];
     doc.exportedAt = new Date().toISOString();
     persistWordbook();
-    if (bookOpen) renderWordbook();
+    if (pageOpen) renderWordbookPage();
     return true;
   }
 
@@ -600,7 +520,7 @@
     doc.deleted[target] = Date.now();
     doc.exportedAt = new Date().toISOString();
     persistWordbook();
-    if (bookOpen) renderWordbook();
+    if (pageOpen) renderWordbookPage();
   }
 
   function syncWordbook() {
@@ -635,7 +555,7 @@
 
         wordbookDoc = mergeDocs(merged, loadWordbook());
         persistWordbook();
-        if (bookOpen) renderWordbook();
+        if (pageOpen) renderWordbookPage();
         return { ok: true, count: wordbookDoc.words.length };
       }
       throw new Error('云端文件冲突，重试后仍未成功');
@@ -649,6 +569,7 @@
   function configure(nextCss) {
     cssText = String(nextCss || '');
     if (styleEl) styleEl.textContent = cssText;
+    if (pageStyleEl) pageStyleEl.textContent = cssText;
   }
 
   function ensureHost() {
@@ -675,46 +596,12 @@
         '<button class="ed-add" type="button">加入生词本</button>' +
         '<span class="ed-add-status"></span>' +
       '</div>';
-    tipEl.addEventListener('mouseenter', cancelHide);
-    tipEl.addEventListener('mouseleave', scheduleHide);
-    tipEl.addEventListener('pointerdown', (event) => event.stopPropagation());
+    tipEl.addEventListener('pointerdown', (event) => {
+      holdSelectionUntil = Date.now() + 1500;
+      event.stopPropagation();
+    });
     tipEl.addEventListener('click', onTipClick);
     shadow.appendChild(tipEl);
-
-    bookMask = document.createElement('div');
-    bookMask.className = 'ed-book-mask';
-    bookMask.hidden = true;
-    bookMask.innerHTML =
-      '<div class="ed-book-dialog" role="dialog" aria-modal="true" aria-label="生词本">' +
-        '<div class="ed-book-head">' +
-          '<span class="ed-book-title">生词本<span class="ed-book-count"></span></span>' +
-          '<button class="ed-book-sync" type="button">同步</button>' +
-          '<button class="ed-book-close" type="button" aria-label="关闭">×</button>' +
-        '</div>' +
-        '<div class="ed-book-status" role="status"></div>' +
-        '<div class="ed-book-list"></div>' +
-      '</div>';
-    bookMask.addEventListener('pointerdown', (event) => event.stopPropagation());
-    bookMask.addEventListener('click', (event) => {
-      event.stopPropagation();
-      if (event.target === bookMask) closeWordbook();
-    });
-    bookMask.querySelector('.ed-book-close').addEventListener('click', closeWordbook);
-    bookMask.querySelector('.ed-book-sync').addEventListener('click', () => {
-      setBookStatus('正在同步…', false);
-      syncWordbook().then((result) => {
-        if (!bookOpen) return;
-        if (result.skipped) setBookStatus('请先配置 WebDAV', true);
-        else if (result.ok) setBookStatus('已同步，共 ' + result.count + ' 词', false);
-        renderWordbook();
-      }).catch((err) => {
-        if (bookOpen) setBookStatus('同步失败：' + errorText(err), true);
-      });
-    });
-    shadow.appendChild(bookMask);
-    bookList = bookMask.querySelector('.ed-book-list');
-    bookCount = bookMask.querySelector('.ed-book-count');
-    bookStatus = bookMask.querySelector('.ed-book-status');
 
     document.documentElement.appendChild(host);
     attachKeyHandler();
@@ -728,10 +615,15 @@
 
   function onGlobalKeyDown(event) {
     if (event.key !== 'Escape') return;
-    if (bookOpen) {
+    if (pageOpen) {
+      if (pageQuery) {
+        pageQuery = '';
+        if (pageSearch) pageSearch.value = '';
+        renderWordbookPage();
+      }
       event.preventDefault();
       event.stopPropagation();
-      closeWordbook();
+      return;
     } else if (tipEl && !tipEl.hidden) {
       event.preventDefault();
       event.stopPropagation();
@@ -794,11 +686,9 @@
     if (!tipEl || tipEl.hidden) return;
     let rect = null;
     try {
-      const domRange = document.createRange();
-      domRange.setStart(range.node, range.start);
-      domRange.setEnd(range.node, Math.min(range.end, range.node.textContent.length));
-      const first = domRange.getClientRects()[0] || domRange.getBoundingClientRect();
-      if (first && (first.width || first.height)) rect = first;
+      const rects = range.getClientRects();
+      const last = rects && rects.length ? rects[rects.length - 1] : range.getBoundingClientRect();
+      if (last && (last.width || last.height)) rect = last;
     } catch (err) { rect = null; }
 
     const width = tipEl.offsetWidth;
@@ -809,15 +699,20 @@
     let left;
     let top;
     if (rect) {
-      left = rect.right + gap;
-      if (left + width > viewportWidth - 8) left = rect.left - width - gap;
-      top = rect.top - 2;
-      if (top + height > viewportHeight - 8) top = rect.top - height - gap;
+      if (viewportWidth <= 600) {
+        left = (viewportWidth - width) / 2;
+        top = rect.bottom + gap;
+        if (top + height > viewportHeight - 8) top = rect.top - height - gap;
+      } else {
+        left = rect.right + gap;
+        if (left + width > viewportWidth - 8) left = rect.left - width - gap;
+        if (left < 8) left = (viewportWidth - width) / 2;
+        top = rect.top - 2;
+        if (top + height > viewportHeight - 8) top = rect.top - height - gap;
+      }
     } else {
-      left = lastX + 14;
-      if (left + width > viewportWidth - 8) left = lastX - width - 14;
-      top = lastY + 12;
-      if (top + height > viewportHeight - 8) top = lastY - height - 12;
+      left = (viewportWidth - width) / 2;
+      top = (viewportHeight - height) / 2;
     }
     tipEl.style.left = Math.round(clamp(left, 8, Math.max(8, viewportWidth - width - 8))) + 'px';
     tipEl.style.top = Math.round(clamp(top, 8, Math.max(8, viewportHeight - height - 8))) + 'px';
@@ -831,24 +726,13 @@
     positionTip(range);
   }
 
-  function cancelHide() {
-    if (hideTimer) {
-      clearTimeout(hideTimer);
-      hideTimer = 0;
-    }
-  }
-
-  function clearPendingHover() {
-    clearTimeout(hoverTimer);
-    hoverTimer = 0;
-    pendingWord = '';
-    pendingHit = null;
+  function clearSelectionTimer() {
+    clearTimeout(selectionTimer);
+    selectionTimer = 0;
   }
 
   function hideTip() {
-    clearPendingHover();
-    clearTimeout(hideTimer);
-    hideTimer = 0;
+    clearSelectionTimer();
     querySeq++;
     currentWord = '';
     currentData = null;
@@ -861,19 +745,30 @@
     }
   }
 
-  function scheduleHide() {
-    if (hideTimer) return;
-    hideTimer = setTimeout(() => {
-      hideTimer = 0;
-      if (enabled) hideTip();
-    }, HIDE_DELAY);
+  function scheduleSelectionLookup(delay) {
+    clearTimeout(selectionTimer);
+    selectionTimer = setTimeout(() => {
+      selectionTimer = 0;
+      if (!enabled) return;
+      if (Date.now() < holdSelectionUntil) return;
+      const hit = selectedTextRange();
+      if (!hit) {
+        hideTip();
+        return;
+      }
+      if (currentWord === hit.word && tipEl && !tipEl.hidden) {
+        currentRange = hit.range;
+        positionTip(hit.range);
+        return;
+      }
+      activateSelection(hit);
+    }, Math.max(0, delay || 0));
   }
 
-  function activateCandidate(hit) {
-    cancelHide();
+  function activateSelection(hit) {
     const word = hit.word;
     if (!word) return;
-    const range = { node: hit.node, start: hit.start, end: hit.end };
+    const range = hit.range;
     currentRange = range;
     currentWord = word;
     tipStatusWord = '';
@@ -900,52 +795,41 @@
     });
   }
 
-  function onMouseMove(event) {
-    lastX = event.clientX;
-    lastY = event.clientY;
+  function onSelectionChange() {
+    if (!enabled || pageOpen) return;
+    if (pointerDownForSelection) return;
+    if (Date.now() < holdSelectionUntil) return;
+    scheduleSelectionLookup(SELECTION_DELAY);
+  }
+
+  function onSelectionGestureEnd(event) {
+    if (!enabled || pageOpen) return;
     const path = event.composedPath ? event.composedPath() : [];
-    if (host && path.indexOf(host) >= 0) {
-      clearPendingHover();
-      cancelHide();
-      return;
-    }
-    if (!enabled) return;
-    const target = event.target && event.target.nodeType === 1
-      ? event.target : event.target && event.target.parentElement;
-    if (!inContentZone(target)) {
-      clearPendingHover();
-      scheduleHide();
-      return;
-    }
-    const hit = pickWordAt(event.clientX, event.clientY);
-    if (!hit) {
-      clearPendingHover();
-      scheduleHide();
-      return;
-    }
-    cancelHide();
-    if (currentWord === hit.word && tipEl && !tipEl.hidden) {
-      clearPendingHover();
-      return;
-    }
-    if (pendingWord === hit.word && hoverTimer) {
-      pendingHit = hit;
-      return;
-    }
-    clearPendingHover();
-    pendingWord = hit.word;
-    pendingHit = hit;
-    hoverTimer = setTimeout(() => {
-      const next = pendingHit;
-      clearPendingHover();
-      if (enabled && next) activateCandidate(next);
-    }, HOVER_DELAY);
+    if (host && path.indexOf(host) >= 0) return;
+    if (Date.now() < holdSelectionUntil) return;
+    scheduleSelectionLookup(0);
   }
 
   function onPointerDown(event) {
     const path = event.composedPath ? event.composedPath() : [];
-    if (host && path.indexOf(host) >= 0) return;
+    if (host && path.indexOf(host) >= 0) {
+      holdSelectionUntil = Date.now() + 1500;
+      return;
+    }
+    if (pageHost && path.indexOf(pageHost) >= 0) return;
+    holdSelectionUntil = 0;
+    if (event.pointerType !== 'mouse' || event.button === 0) pointerDownForSelection = true;
+    clearSelectionTimer();
     if (tipEl && !tipEl.hidden) hideTip();
+  }
+
+  function onPointerUp(event) {
+    pointerDownForSelection = false;
+    onSelectionGestureEnd(event);
+  }
+
+  function onViewportChange() {
+    if (tipEl && !tipEl.hidden && currentRange) positionTip(currentRange);
   }
 
   function onTipClick(event) {
@@ -980,15 +864,27 @@
 
   function attachListeners() {
     if (listenersAttached) return;
-    document.addEventListener('mousemove', onMouseMove, { capture: true, passive: true });
+    document.addEventListener('selectionchange', onSelectionChange);
+    document.addEventListener('mouseup', onSelectionGestureEnd, true);
+    document.addEventListener('keyup', onSelectionGestureEnd, true);
     document.addEventListener('pointerdown', onPointerDown, true);
+    document.addEventListener('pointerup', onPointerUp, true);
+    document.addEventListener('pointercancel', onPointerUp, true);
+    document.addEventListener('scroll', onViewportChange, true);
+    window.addEventListener('resize', onViewportChange, { passive: true });
     listenersAttached = true;
   }
 
   function detachListeners() {
     if (!listenersAttached) return;
-    document.removeEventListener('mousemove', onMouseMove, true);
+    document.removeEventListener('selectionchange', onSelectionChange);
+    document.removeEventListener('mouseup', onSelectionGestureEnd, true);
+    document.removeEventListener('keyup', onSelectionGestureEnd, true);
     document.removeEventListener('pointerdown', onPointerDown, true);
+    document.removeEventListener('pointerup', onPointerUp, true);
+    document.removeEventListener('pointercancel', onPointerUp, true);
+    document.removeEventListener('scroll', onViewportChange, true);
+    window.removeEventListener('resize', onViewportChange);
     listenersAttached = false;
   }
 
@@ -1000,99 +896,291 @@
 
   function disable() {
     enabled = false;
+    pointerDownForSelection = false;
+    holdSelectionUntil = 0;
     detachListeners();
     hideTip();
   }
 
-  function setBookStatus(message, isError) {
-    if (!bookStatus) return;
-    bookStatus.textContent = message || '';
-    bookStatus.classList.toggle('is-error', !!isError);
+  function wordbookPageUrl() {
+    const url = new URL(location.href);
+    url.searchParams.set('elien', 'wordbook');
+    url.hash = 'elien-wordbook';
+    return url.href;
   }
 
-  function renderWordbook() {
-    if (!bookList) return;
-    const doc = loadWordbook();
-    if (bookCount) bookCount.textContent = '（' + doc.words.length + '）';
-    bookList.innerHTML = '';
-    if (!doc.words.length) {
-      const empty = document.createElement('div');
-      empty.className = 'ed-book-empty';
-      empty.textContent = '生词本还是空的';
-      bookList.appendChild(empty);
+  function isWordbookRoute() {
+    try {
+      return new URL(location.href).searchParams.get('elien') === 'wordbook' ||
+        location.hash === '#elien-wordbook';
+    } catch (err) {
+      return false;
+    }
+  }
+
+  function openWordbook() {
+    const url = wordbookPageUrl();
+    const opened = window.open(url, '_blank');
+    if (!opened) location.href = url;
+  }
+
+  function setPageStatus(message, isError) {
+    if (!pageStatus) return;
+    pageStatus.textContent = message || '';
+    pageStatus.classList.toggle('is-error', !!isError);
+  }
+
+  function formatDate(timestamp) {
+    const time = Number(timestamp) || 0;
+    if (!time) return '';
+    const date = new Date(time);
+    if (Number.isNaN(date.getTime())) return '';
+    return date.getFullYear() + '-' + ('0' + (date.getMonth() + 1)).slice(-2) +
+      '-' + ('0' + date.getDate()).slice(-2);
+  }
+
+  function hideUnderlyingPage() {
+    document.documentElement.classList.add('elien-wordbook-route');
+    let routeStyle = document.getElementById('elien-wordbook-route-style');
+    if (!routeStyle) {
+      routeStyle = document.createElement('style');
+      routeStyle.id = 'elien-wordbook-route-style';
+      (document.head || document.documentElement).appendChild(routeStyle);
+    }
+    routeStyle.textContent =
+      'html.elien-wordbook-route, html.elien-wordbook-route body{background:#f4f6f8!important;overflow:hidden!important;}' +
+      'html.elien-wordbook-route body > *{visibility:hidden!important;}';
+    document.title = '生词本 · Elien助手';
+  }
+
+  function ensurePageHost() {
+    if (pageHost && pageHost.isConnected) return;
+    pageHost = document.createElement('div');
+    pageHost.id = 'elien-wordbook-page-host';
+    pageHost.className = 'elien-wordbook-host';
+    pageShadow = pageHost.attachShadow({ mode: 'open' });
+    pageStyleEl = document.createElement('style');
+    pageStyleEl.textContent = cssText;
+    pageShadow.appendChild(pageStyleEl);
+
+    pageRoot = document.createElement('div');
+    pageRoot.className = 'ewb-page';
+    pageRoot.innerHTML =
+      '<header class="ewb-top">' +
+        '<div class="ewb-brand">' +
+          '<span class="ewb-mark" aria-hidden="true">词</span>' +
+          '<div><h1>生词本</h1><span class="ewb-count"></span></div>' +
+        '</div>' +
+        '<div class="ewb-tools">' +
+          '<label class="ewb-search">' +
+            '<span class="ewb-sr">搜索生词</span>' +
+            '<input type="search" placeholder="搜索词语、拼音或释义" autocomplete="off">' +
+          '</label>' +
+          '<select class="ewb-sort" aria-label="排序方式">' +
+            '<option value="recent">最近添加</option>' +
+            '<option value="word">按词语排序</option>' +
+          '</select>' +
+          '<button class="ewb-sync" type="button">同步</button>' +
+        '</div>' +
+      '</header>' +
+      '<div class="ewb-status" role="status"></div>' +
+      '<main class="ewb-main">' +
+        '<aside class="ewb-side" aria-label="生词列表"><div class="ewb-list"></div></aside>' +
+        '<section class="ewb-detail" aria-live="polite"></section>' +
+      '</main>';
+    pageShadow.appendChild(pageRoot);
+    pageList = pageRoot.querySelector('.ewb-list');
+    pageDetail = pageRoot.querySelector('.ewb-detail');
+    pageSearch = pageRoot.querySelector('.ewb-search input');
+    pageSort = pageRoot.querySelector('.ewb-sort');
+    pageCount = pageRoot.querySelector('.ewb-count');
+    pageStatus = pageRoot.querySelector('.ewb-status');
+    pageSync = pageRoot.querySelector('.ewb-sync');
+
+    pageRoot.addEventListener('pointerdown', (event) => event.stopPropagation());
+    pageRoot.addEventListener('click', onPageClick);
+    pageRoot.addEventListener('keydown', (event) => event.stopPropagation());
+    pageSearch.addEventListener('input', () => {
+      pageQuery = pageSearch.value.trim();
+      renderWordbookPage();
+    });
+    pageSort.addEventListener('change', () => {
+      pageSortMode = pageSort.value;
+      renderWordbookPage();
+    });
+    pageSync.addEventListener('click', () => {
+      setPageStatus('正在同步…', false);
+      pageSync.disabled = true;
+      syncWordbook().then((result) => {
+        if (!pageOpen) return;
+        if (result.skipped) setPageStatus('请先配置 WebDAV', true);
+        else if (result.ok) setPageStatus('已同步，共 ' + result.count + ' 词', false);
+        renderWordbookPage();
+      }).catch((err) => {
+        if (pageOpen) setPageStatus('同步失败：' + errorText(err), true);
+      }).finally(() => {
+        pageSync.disabled = false;
+      });
+    });
+
+    document.documentElement.appendChild(pageHost);
+    attachKeyHandler();
+    window.addEventListener('focus', refreshPageFromStorage);
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible') refreshPageFromStorage();
+    });
+  }
+
+  function refreshPageFromStorage() {
+    if (!pageOpen) return;
+    reloadWordbook();
+    renderWordbookPage();
+  }
+
+  function onPageClick(event) {
+    const item = event.target.closest && event.target.closest('.ewb-item');
+    if (item) {
+      pageSelected = item.getAttribute('data-word') || '';
+      renderWordbookPage();
       return;
     }
-    const words = doc.words.slice().sort((a, b) => {
+    const remove = event.target.closest && event.target.closest('[data-action="delete"]');
+    if (!remove) return;
+    const word = remove.getAttribute('data-word') || pageSelected;
+    if (!word) return;
+    removeWordFromWordbook(word);
+    if (currentWord === word) refreshTipState();
+    pageSelected = '';
+    setPageStatus(hasWebdav() ? '正在同步…' : '已删除', false);
+    renderWordbookPage();
+    if (hasWebdav()) {
+      syncWordbook().then((result) => {
+        if (!pageOpen) return;
+        if (result.ok) setPageStatus('已同步，共 ' + result.count + ' 词', false);
+        else if (result.skipped) setPageStatus('已删除，当前仅本地保存', false);
+        renderWordbookPage();
+      }).catch((err) => {
+        if (pageOpen) setPageStatus('同步失败：' + errorText(err), true);
+      });
+    }
+  }
+
+  function filteredWords(doc) {
+    const query = pageQuery.toLowerCase();
+    const words = doc.words.filter((item) => {
+      if (!query) return true;
+      return [item.word, item.pinyin, item.explanation, item.usage, item.derivation]
+        .join(' ').toLowerCase().indexOf(query) >= 0;
+    });
+    words.sort((a, b) => {
+      if (pageSortMode === 'word') return String(a.word || '').localeCompare(String(b.word || ''), 'zh-Hans-CN');
       return (b.addedAt || b.updatedTime || 0) - (a.addedAt || a.updatedTime || 0);
     });
-    words.forEach((item) => {
-      const row = document.createElement('div');
-      row.className = 'ed-book-item';
+    return words;
+  }
 
-      const head = document.createElement('div');
-      head.className = 'ed-book-item-head';
+  function renderPageList(words, total) {
+    pageList.innerHTML = '';
+    if (!total) {
+      pageList.innerHTML = '<div class="ewb-empty"><b>还没有生词</b><span>在题目里选中文字后点击「加入生词本」。</span></div>';
+      return;
+    }
+    if (!words.length) {
+      pageList.innerHTML = '<div class="ewb-empty"><b>没有匹配的词</b><span>换个关键词试试。</span></div>';
+      return;
+    }
+    const fragment = document.createDocumentFragment();
+    words.forEach((item) => {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'ewb-item' + (item.word === pageSelected ? ' is-active' : '');
+      button.setAttribute('data-word', item.word);
+      button.setAttribute('aria-pressed', item.word === pageSelected ? 'true' : 'false');
+
+      const head = document.createElement('span');
+      head.className = 'ewb-item-head';
       const word = document.createElement('b');
-      word.className = 'ed-book-word';
       word.textContent = item.word;
       head.appendChild(word);
       if (item.pinyin) {
         const pinyin = document.createElement('span');
-        pinyin.className = 'ed-book-pinyin';
+        pinyin.className = 'ewb-item-pinyin';
         pinyin.textContent = item.pinyin;
         head.appendChild(pinyin);
       }
-      const remove = document.createElement('button');
-      remove.type = 'button';
-      remove.className = 'ed-book-remove';
-      remove.textContent = '删除';
-      remove.addEventListener('click', () => {
-        removeWordFromWordbook(item.word);
-        if (currentWord === item.word) refreshTipState();
-        setBookStatus(hasWebdav() ? '正在同步…' : '已从生词本删除', false);
-        if (hasWebdav()) {
-          syncWordbook().then((result) => {
-            if (!bookOpen) return;
-            if (result.ok) setBookStatus('已同步，共 ' + result.count + ' 词', false);
-            else setBookStatus('同步失败', true);
-          }).catch((err) => {
-            if (bookOpen) setBookStatus('同步失败：' + errorText(err), true);
-          });
-        }
-      });
-      head.appendChild(remove);
-      row.appendChild(head);
+      button.appendChild(head);
 
-      const meaning = document.createElement('div');
-      meaning.className = 'ed-book-meaning';
+      const meaning = document.createElement('span');
+      meaning.className = 'ewb-item-meaning';
       meaning.textContent = item.explanation || '暂无释义';
-      row.appendChild(meaning);
-      bookList.appendChild(row);
+      button.appendChild(meaning);
+
+      const date = document.createElement('span');
+      date.className = 'ewb-item-date';
+      date.textContent = formatDate(item.addedAt || item.updatedTime);
+      button.appendChild(date);
+      fragment.appendChild(button);
     });
+    pageList.appendChild(fragment);
   }
 
-  function openWordbook() {
-    ensureHost();
-    bookOpen = true;
-    bookMask.hidden = false;
-    renderWordbook();
-    if (!hasWebdav()) {
-      setBookStatus('未配置 WebDAV，当前仅本地保存', false);
+  function detailSection(label, value) {
+    if (!value) return '';
+    return '<div class="ewb-section"><h3>' + esc(label) + '</h3><p>' + esc(value) + '</p></div>';
+  }
+
+  function renderPageDetail(item) {
+    if (!item) {
+      pageDetail.innerHTML =
+        '<div class="ewb-detail-empty"><span class="ewb-detail-mark">词</span>' +
+        '<h2>选择一个词查看释义</h2><p>左侧可以搜索、排序和浏览全部生词。</p></div>';
       return;
     }
-    setBookStatus('正在同步…', false);
-    syncWordbook().then((result) => {
-      if (!bookOpen) return;
-      if (result.ok) setBookStatus('已同步，共 ' + result.count + ' 词', false);
-      else setBookStatus('同步失败', true);
-      renderWordbook();
-    }).catch((err) => {
-      if (bookOpen) setBookStatus('同步失败：' + errorText(err), true);
-    });
+    let sections = '';
+    sections += detailSection('释义', item.explanation);
+    let usage = item.usage || '';
+    if (usage && item.explanation && item.explanation.indexOf(usage) >= 0) usage = '';
+    sections += detailSection('用法', usage);
+    sections += detailSection('出处', item.derivation);
+    sections += detailSection('例句', item.example);
+    if (item.similar) sections += detailSection('近义', item.similar);
+    if (item.opposite) sections += detailSection('反义', item.opposite);
+    if (!sections) sections = '<div class="ewb-section"><p>暂无更多释义。</p></div>';
+    const added = formatDate(item.addedAt || item.updatedTime);
+    pageDetail.innerHTML =
+      '<article class="ewb-card">' +
+        '<div class="ewb-detail-head">' +
+          '<div><h2>' + esc(item.word) + '</h2>' +
+          (item.pinyin ? '<span class="ewb-detail-pinyin">' + esc(item.pinyin) + '</span>' : '') +
+          '</div>' +
+          '<button class="ewb-delete" type="button" data-action="delete" data-word="' + esc(item.word) + '">删除</button>' +
+        '</div>' +
+        (added ? '<div class="ewb-detail-meta">加入于 ' + esc(added) + ' · 来源 ' + esc(item.source || '汉典') + '</div>' : '') +
+        '<div class="ewb-sections">' + sections + '</div>' +
+      '</article>';
   }
 
-  function closeWordbook() {
-    bookOpen = false;
-    if (bookMask) bookMask.hidden = true;
+  function renderWordbookPage() {
+    if (!pageOpen || !pageList || !pageDetail) return;
+    const doc = loadWordbook();
+    pageCount.textContent = doc.words.length + ' 词';
+    const words = filteredWords(doc);
+    if (!words.some((item) => item.word === pageSelected)) {
+      pageSelected = words.length ? words[0].word : '';
+    }
+    const selected = doc.words.find((item) => item.word === pageSelected) || null;
+    renderPageList(words, doc.words.length);
+    renderPageDetail(selected);
+  }
+
+  function mountWordbookPage() {
+    if (!isWordbookRoute()) return;
+    pageOpen = true;
+    hideUnderlyingPage();
+    ensurePageHost();
+    reloadWordbook();
+    renderWordbookPage();
+    setPageStatus(hasWebdav() ? '本地已加载，点击同步可合并 WebDAV' : '仅保存在本机', false);
   }
 
   globalThis.__ElienAssistantModules = globalThis.__ElienAssistantModules || {};
@@ -1101,8 +1189,8 @@
     enable,
     disable,
     openWordbook,
-    closeWordbook,
-    pickWordFromText,
-    getWordbook: loadWordbook,
+    mountWordbookPage,
+    isWordbookRoute,
+    getWordbook: reloadWordbook,
   };
 })();

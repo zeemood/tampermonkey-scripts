@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Elien助手
 // @namespace    local.elien.assistant
-// @version      0.5.0
+// @version      0.5.1
 // @description  Elien助手：悬浮按钮、题目复制、划词查词与生词本导入导出
 // @match        https://spa.fenbi.com/*
 // @match        https://www.fenbi.com/spa/tiku/*
@@ -28,7 +28,7 @@
   'use strict';
 
   const HOST_ID = 'elien-assistant-host';
-  const VERSION = '0.5.0';
+  const VERSION = '0.5.1';
   const POS_KEY = 'fa-fab-position-v1';
   const FAB_SIZE = 56;
   const EDGE = 16;
@@ -278,8 +278,8 @@
       <div class="fa-body">
         <div class="fa-feature-list">
           <div class="fa-feature-row">
-            <span class="fa-feature-name">复制题目按钮</span>
-            <button class="fa-switch" type="button" role="switch" data-feature="ti-copier" aria-label="复制题目按钮" aria-checked="${copyEnabled}">
+            <span class="fa-feature-name">复制题目</span>
+            <button class="fa-switch" type="button" role="switch" data-feature="ti-copier" aria-label="复制题目" aria-checked="${copyEnabled}">
               <span class="fa-switch-thumb" aria-hidden="true"></span>
             </button>
           </div>

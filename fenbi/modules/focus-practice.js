@@ -1508,19 +1508,7 @@
 
   function renderResult(q, index) {
     const picks = selectedIndexes(q, index);
-    if (q.__review && !q.__reviewJudged) {
-      if (!q.multiple) return '';
-      const readyToSubmit = picks.length > 0;
-      return (
-        '<div class="efp-review-commit">' +
-          '<button type="button" class="efp-review-submit" data-efp-act="review-submit"' +
-            (readyToSubmit ? '' : ' disabled') + '>提交本题</button>' +
-          '<span>' + (readyToSubmit
-            ? '多选题：确认所选答案后提交判分'
-            : '多选题：选好答案后点击提交判分') + '</span>' +
-        '</div>'
-      );
-    }
+    if (q.__review && !q.__reviewJudged) return '';
     const yourKeys = clean(q.your).replace(/[^A-Za-z]/g, '').toUpperCase() || lettersOf(q, picks);
     const answerKeys = clean(q.answer).replace(/[^A-Za-z]/g, '').toUpperCase();
     if (!answerKeys && !yourKeys && !q.analysis && !q.wrong) return '';
@@ -1548,6 +1536,16 @@
     if (option.correct) classes.push('correct');
     if (option.wrong) classes.push('wrong');
     return classes.join(' ');
+  }
+
+  function renderReviewSubmit(q, index, extraClass) {
+    if (!q.__review || q.__reviewJudged || !q.multiple) return '';
+    const readyToSubmit = selectedIndexes(q, index).length > 0;
+    return (
+      '<button type="button" class="efp-review-submit ' + extraClass + '" data-efp-act="review-submit" ' +
+        'data-efp-qi="' + index + '" title="提交本题并判分" aria-label="提交第 ' + esc(q.num) + ' 题并判分"' +
+        (readyToSubmit ? '' : ' disabled') + '>提交</button>'
+    );
   }
 
   function renderOption(q, index, option, optionIndex, picks) {
@@ -1585,10 +1583,27 @@
         button.className = optionStateClass('efp-lbox-key', option, selected);
         button.setAttribute('aria-pressed', String(selected));
       });
+      const lbox = root.querySelector('[data-efp-lbox]');
+      const lboxSubmit = lbox && lbox.querySelector('.efp-lbox-submit');
+      if (lboxSubmit) {
+        if (q.__review && !q.__reviewJudged && q.multiple) {
+          lboxSubmit.disabled = picks.length === 0;
+        } else {
+          lboxSubmit.remove();
+          lbox.classList.remove('has-submit');
+        }
+      }
     }
     const row = root.querySelector('.efp-brow[data-efp-row="' + qi + '"]');
     if (row) {
       row.className = 'efp-brow' + (qi === active.idx ? ' current' : '') + ' ' + answerStatus(q, qi);
+      const canSubmit = !!(q.__review && !q.__reviewJudged && q.multiple);
+      row.classList.toggle('has-submit', canSubmit);
+      const rowSubmit = row.querySelector('.efp-bubble-submit');
+      if (rowSubmit) {
+        if (canSubmit) rowSubmit.disabled = picks.length === 0;
+        else rowSubmit.remove();
+      }
       row.querySelectorAll('.efp-bubble[data-efp-opt]').forEach((button) => {
         const optionIndex = Number(button.getAttribute('data-efp-opt'));
         const option = q.options[optionIndex];
@@ -1619,14 +1634,16 @@
     }).join('');
     const atStart = active.idx <= 0;
     const atEnd = active.idx >= active.questions.length - 1;
+    const submit = renderReviewSubmit(q, active.idx, 'efp-lbox-submit');
     return (
-      '<div class="efp-lbox" data-efp-lbox role="group" aria-label="第 ' + esc(q.num) + ' 题快速选项">' +
+      '<div class="efp-lbox' + (submit ? ' has-submit' : '') + '" data-efp-lbox role="group" aria-label="第 ' + esc(q.num) + ' 题快速选项">' +
         '<button type="button" class="efp-lbox-grip" data-efp-lbox-drag ' +
           'aria-label="拖动浮动选项栏" title="拖动浮动选项栏">⋮⋮</button>' +
         (q.multiple ? '<span class="efp-lbox-kind">多选</span>' : '') +
         '<button type="button" class="efp-lbox-nav" data-efp-act="prev" aria-label="上一题" title="上一题"' +
           (atStart ? ' disabled' : '') + '>‹</button>' +
         '<div class="efp-lbox-keys">' + keys + '</div>' +
+        submit +
         '<button type="button" class="efp-lbox-nav" data-efp-act="next" aria-label="下一题" title="下一题"' +
           (atEnd ? ' disabled' : '') + '>›</button>' +
       '</div>'
@@ -2218,11 +2235,13 @@
             'aria-pressed="' + selected + '">' + esc(option.key) + '</button>'
         );
       }).join('');
+      const submit = renderReviewSubmit(q, index, 'efp-bubble-submit');
       return (
-        '<div class="efp-brow' + (index === active.idx ? ' current' : '') + ' ' + status + '" data-efp-row="' + index + '">' +
+        '<div class="efp-brow' + (index === active.idx ? ' current' : '') + ' ' + status + (submit ? ' has-submit' : '') + '" data-efp-row="' + index + '">' +
           '<button type="button" class="efp-bnum" data-efp-go="' + index + '" title="跳到第 ' + esc(q.num) + ' 题">' +
             esc(q.num) + '</button>' +
           '<div class="efp-bubbles">' + bubbles + '</div>' +
+          submit +
         '</div>'
       );
     }).join('');
@@ -2830,7 +2849,10 @@
     else if (name === 'close') close();
     else if (name === 'retry') beginScan();
     else if (name === 'next-unanswered') nextUnanswered();
-    else if (name === 'review-submit') submitReviewQuestion(active.idx);
+    else if (name === 'review-submit') {
+      const qi = action.hasAttribute('data-efp-qi') ? Number(action.getAttribute('data-efp-qi')) : active.idx;
+      submitReviewQuestion(qi);
+    }
     else if (name === 'review-toggle') toggleReview();
     else if (name === 'review-reset') resetReview();
     else if (name === 'submit-paper') submitExercise();

@@ -1,0 +1,663 @@
+// ==UserScript==
+// @name         FoxBili助手
+// @namespace    local.foxbili.assistant
+// @version      0.9.32
+// @description  FoxBili助手：悬浮按钮、题目纯文本/图片复制与 AI 侧栏联动、隐藏解析视频、专注模式、划词查词、生词本、题目收藏与精简试卷打印
+// @match        https://spa.fenbi.com/*
+// @match        https://www.fenbi.com/spa/tiku/*
+// @run-at       document-idle
+// @icon         https://www.fenbi.com/favicon.ico
+// @require      https://gh-proxy.org/https://github.com/zeemood/tampermonkey-scripts/blob/main/fenbi/vendor/snapdom.min.js
+// @require      https://gh-proxy.org/https://github.com/zeemood/tampermonkey-scripts/blob/main/fenbi/modules/ti-copier.js
+// @require      https://gh-proxy.org/https://github.com/zeemood/tampermonkey-scripts/blob/main/fenbi/modules/solution-video-hider.js
+// @require      https://gh-proxy.org/https://github.com/zeemood/tampermonkey-scripts/blob/main/fenbi/modules/webdav.js
+// @require      https://gh-proxy.org/https://github.com/zeemood/tampermonkey-scripts/blob/main/fenbi/modules/hover-dict.js
+// @require      https://gh-proxy.org/https://github.com/zeemood/tampermonkey-scripts/blob/main/fenbi/modules/print-extract.js
+// @require      https://gh-proxy.org/https://github.com/zeemood/tampermonkey-scripts/blob/main/fenbi/modules/question-selector.js
+// @require      https://gh-proxy.org/https://github.com/zeemood/tampermonkey-scripts/blob/main/fenbi/modules/question-collector.js
+// @require      https://gh-proxy.org/https://github.com/zeemood/tampermonkey-scripts/blob/main/fenbi/modules/print-render.js
+// @require      https://gh-proxy.org/https://github.com/zeemood/tampermonkey-scripts/blob/main/fenbi/modules/print-layout.js
+// @require      https://gh-proxy.org/https://github.com/zeemood/tampermonkey-scripts/blob/main/fenbi/modules/focus-practice.js
+// @grant        GM_getValue
+// @grant        GM_setValue
+// @grant        GM_deleteValue
+// @grant        GM_getResourceText
+// @grant        GM_xmlhttpRequest
+// @connect      www.zdic.net
+// @connect      search.people.cn
+// @connect      dav.jianguoyun.com
+// @connect      *
+// @resource     foxbiliAssistantCss https://gh-proxy.org/https://github.com/zeemood/tampermonkey-scripts/blob/main/fenbi/styles/foxbili-assistant.css
+// @resource     foxbiliTiCopierCss https://gh-proxy.org/https://github.com/zeemood/tampermonkey-scripts/blob/main/fenbi/styles/ti-copier.css
+// @resource     foxbiliWebdavCss https://gh-proxy.org/https://github.com/zeemood/tampermonkey-scripts/blob/main/fenbi/styles/webdav.css
+// @resource     foxbiliHoverDictCss https://gh-proxy.org/https://github.com/zeemood/tampermonkey-scripts/blob/main/fenbi/styles/hover-dict.css
+// @resource     foxbiliPrintLayoutCss https://gh-proxy.org/https://github.com/zeemood/tampermonkey-scripts/blob/main/fenbi/styles/print-layout.css
+// @resource     foxbiliPrintDocumentCss https://gh-proxy.org/https://github.com/zeemood/tampermonkey-scripts/blob/main/fenbi/styles/print-document.css
+// @resource     foxbiliQuestionSelectorCss https://gh-proxy.org/https://github.com/zeemood/tampermonkey-scripts/blob/main/fenbi/styles/question-selector.css
+// @resource     foxbiliFocusPracticeCss https://gh-proxy.org/https://github.com/zeemood/tampermonkey-scripts/blob/main/fenbi/styles/focus-practice.css
+// @license      MIT
+// @noframes
+// ==/UserScript==
+
+(function () {
+  'use strict';
+
+  const HOST_ID = 'foxbili-assistant-host';
+  const VERSION = '0.9.32';
+  const LEGACY_BRAND = String.fromCharCode(101, 108, 105, 101, 110);
+  const POS_KEY = 'fa-fab-position-v1';
+  const FAB_SIZE = 56;
+  const EDGE = 16;
+  const PANEL_GAP = 12;
+  const DRAG_THRESHOLD = 6;
+  // 悬浮图标直接内联，避免额外网络请求与外部资源缓存影响；两张 PNG 已等比缩至 128×128 并做调色板压缩。
+  const FAB_EGG_SRC = 'data:image/png;base64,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';
+  const FAB_FOX_SRC = 'data:image/png;base64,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';
+
+  const CSS_RESOURCE_NAME = 'foxbiliAssistantCss';
+  const TI_COPIER_CSS_RESOURCE_NAME = 'foxbiliTiCopierCss';
+  const TI_COPIER_SETTING_KEY = 'fa.feature.ti-copier';
+  // 保留旧存储键，功能改名后不丢失用户此前设置的开关状态。
+  const SOLUTION_VIDEO_SETTING_KEY = 'fa.feature.solution-video-cleaner';
+  const WEBDAV_CSS_RESOURCE_NAME = 'foxbiliWebdavCss';
+  const HOVER_DICT_CSS_RESOURCE_NAME = 'foxbiliHoverDictCss';
+  const HOVER_DICT_SETTING_KEY = 'fa.feature.hover-dict';
+  const PRINT_LAYOUT_CSS_RESOURCE_NAME = 'foxbiliPrintLayoutCss';
+  const PRINT_DOCUMENT_CSS_RESOURCE_NAME = 'foxbiliPrintDocumentCss';
+  const QUESTION_SELECTOR_CSS_RESOURCE_NAME = 'foxbiliQuestionSelectorCss';
+  const FOCUS_PRACTICE_CSS_RESOURCE_NAME = 'foxbiliFocusPracticeCss';
+
+  function migrateStorageKeys(storage) {
+    if (!storage) return;
+    let keys = [];
+    try {
+      for (let i = 0; i < storage.length; i += 1) {
+        const key = storage.key(i);
+        if (key && key.indexOf(LEGACY_BRAND) === 0) keys.push(key);
+      }
+      keys.forEach((oldKey) => {
+        const newKey = 'foxbili' + oldKey.slice(LEGACY_BRAND.length);
+        try {
+          const value = storage.getItem(oldKey);
+          if (value !== null && storage.getItem(newKey) === null) storage.setItem(newKey, value);
+        } catch (e) { /* 单个键迁移失败不影响启动 */ }
+      });
+    } catch (e) { /* 存储不可用时忽略迁移 */ }
+  }
+
+  function migrateLegacyStorage() {
+    try { migrateStorageKeys(window.localStorage); } catch (e) { /* ignore */ }
+    try { migrateStorageKeys(window.sessionStorage); } catch (e) { /* ignore */ }
+    if (typeof GM_getValue !== 'function' || typeof GM_setValue !== 'function') return;
+    ['.dict.cache.v1', '.wordbook.v1', '.print.settings.v1', '.webdav.config.v1'].forEach((suffix) => {
+      const oldKey = LEGACY_BRAND + suffix;
+      const newKey = 'foxbili' + suffix;
+      try {
+        const value = GM_getValue(oldKey, null);
+        const current = GM_getValue(newKey, null);
+        if (value !== null && value !== undefined && (current === null || current === undefined)) {
+          GM_setValue(newKey, value);
+        }
+      } catch (e) { /* ignore */ }
+    });
+  }
+
+  migrateLegacyStorage();
+
+  const clamp = (value, min, max) => Math.min(max, Math.max(min, value));
+
+  function loadPosition() {
+    try {
+      const saved = GM_getValue(POS_KEY, null);
+      if (
+        saved &&
+        (saved.side === 'left' || saved.side === 'right') &&
+        Number.isFinite(saved.ratio)
+      ) {
+        return { side: saved.side, ratio: clamp(saved.ratio, 0, 1) };
+      }
+    } catch (e) { /* GM 存储不可用时使用默认值 */ }
+    return { side: 'right', ratio: 1 };
+  }
+
+  function savePosition() {
+    try {
+      GM_setValue(POS_KEY, {
+        side: position.side,
+        ratio: Number(position.ratio.toFixed(4)),
+      });
+    } catch (e) { /* 忽略存储失败 */ }
+  }
+
+  const position = loadPosition();
+
+  function tiCopierModule() {
+    try {
+      return globalThis.__FoxBiliAssistantModules && globalThis.__FoxBiliAssistantModules.tiCopier;
+    } catch (err) {
+      return null;
+    }
+  }
+
+  function isTiCopierEnabled() {
+    try {
+      const value = GM_getValue(TI_COPIER_SETTING_KEY, true);
+      return !(value === false || value === 'false' || value === 0 || value === '0');
+    } catch (err) {
+      return true;
+    }
+  }
+
+  function saveTiCopierEnabled(enabled) {
+    try {
+      GM_setValue(TI_COPIER_SETTING_KEY, !!enabled);
+    } catch (err) {
+      // 存储不可用时仅在当前页面生效。
+    }
+  }
+
+  function syncTiCopier(enabled) {
+    const module = tiCopierModule();
+    if (!module) return false;
+    try {
+      if (enabled) {
+        module.enable(
+          GM_getResourceText(TI_COPIER_CSS_RESOURCE_NAME) || '',
+          () => /\/ti\/exam\/(?:solution|exercise)\//.test(location.pathname)
+        );
+      } else {
+        module.disable();
+      }
+      return true;
+    } catch (err) {
+      console.warn('[FoxBili助手] 复制题目模块加载失败', err);
+      return false;
+    }
+  }
+
+  function isSolutionVideoHiderEnabled() {
+    try {
+      const value = GM_getValue(SOLUTION_VIDEO_SETTING_KEY, true);
+      return !(value === false || value === 'false' || value === 0 || value === '0');
+    } catch (err) {
+      return true;
+    }
+  }
+
+  function saveSolutionVideoHiderEnabled(enabled) {
+    try {
+      GM_setValue(SOLUTION_VIDEO_SETTING_KEY, !!enabled);
+    } catch (err) {
+      // 存储不可用时仅在当前页面生效。
+    }
+  }
+
+  function syncSolutionVideoHider(enabled) {
+    const module = moduleApi('solutionVideoHider');
+    if (!module) return false;
+    try {
+      if (enabled) module.enable();
+      else module.disable();
+      return true;
+    } catch (err) {
+      console.warn('[FoxBili助手] 隐藏解析视频模块加载失败', err);
+      return false;
+    }
+  }
+
+  function moduleApi(name) {
+    try {
+      return globalThis.__FoxBiliAssistantModules && globalThis.__FoxBiliAssistantModules[name];
+    } catch (err) {
+      return null;
+    }
+  }
+
+  function isHoverDictEnabled() {
+    try {
+      const value = GM_getValue(HOVER_DICT_SETTING_KEY, true);
+      return !(value === false || value === 'false' || value === 0 || value === '0');
+    } catch (err) {
+      return true;
+    }
+  }
+
+  function saveHoverDictEnabled(enabled) {
+    try {
+      GM_setValue(HOVER_DICT_SETTING_KEY, !!enabled);
+    } catch (err) {
+      // 存储不可用时仅在当前页面生效。
+    }
+  }
+
+  function syncHoverDict(enabled) {
+    const module = moduleApi('hoverDict');
+    if (!module) return false;
+    try {
+      if (enabled) module.enable();
+      else module.disable();
+      return true;
+    } catch (err) {
+      console.warn('[FoxBili助手] 划词查词模块加载失败', err);
+      return false;
+    }
+  }
+
+  function configureWebdav() {
+    const module = moduleApi('webdav');
+    if (!module || typeof module.configure !== 'function') return;
+    try {
+      module.configure(GM_getResourceText(WEBDAV_CSS_RESOURCE_NAME) || '');
+    } catch (err) {
+      console.warn('[FoxBili助手] WebDAV 模块加载失败', err);
+    }
+  }
+
+  let host = null;
+  let root = null;
+  let fab = null;
+  let panel = null;
+  let panelOpen = false;
+  let drag = null;
+  let suppressClick = false;
+  let suppressClickTimer = 0;
+  let snapTimer = 0;
+
+  function viewport() {
+    return {
+      width: Math.max(FAB_SIZE, window.innerWidth || document.documentElement.clientWidth || 360),
+      height: Math.max(FAB_SIZE, window.innerHeight || document.documentElement.clientHeight || 640),
+    };
+  }
+
+  function topForRatio(ratio) {
+    const { height } = viewport();
+    const maxTop = Math.max(EDGE, height - FAB_SIZE - EDGE);
+    return Math.round(EDGE + clamp(ratio, 0, 1) * Math.max(0, maxTop - EDGE));
+  }
+
+  function ratioForTop(top) {
+    const { height } = viewport();
+    const maxTop = Math.max(EDGE, height - FAB_SIZE - EDGE);
+    return maxTop <= EDGE ? 0 : clamp((top - EDGE) / (maxTop - EDGE), 0, 1);
+  }
+
+  function positionForSide(side) {
+    const { width } = viewport();
+    return side === 'left' ? EDGE : Math.max(EDGE, width - FAB_SIZE - EDGE);
+  }
+
+  function applySnappedPosition(animate) {
+    if (!fab) return;
+    clearTimeout(snapTimer);
+    if (animate) {
+      fab.classList.remove('snapping');
+      void fab.offsetWidth;
+      fab.classList.add('snapping');
+      snapTimer = setTimeout(() => fab.classList.remove('snapping'), 300);
+    }
+    fab.style.left = positionForSide(position.side) + 'px';
+    fab.style.top = topForRatio(position.ratio) + 'px';
+  }
+
+  function snapAfterDrag(left, top) {
+    const { width } = viewport();
+    position.side = left + FAB_SIZE / 2 < width / 2 ? 'left' : 'right';
+    position.ratio = ratioForTop(clamp(top, EDGE, Math.max(EDGE, viewport().height - FAB_SIZE - EDGE)));
+    savePosition();
+    applySnappedPosition(true);
+  }
+
+  function layoutPanel() {
+    if (!panel || !fab) return;
+    const { width, height } = viewport();
+    const fabRect = fab.getBoundingClientRect();
+    const panelWidth = panel.offsetWidth;
+    const panelHeight = panel.offsetHeight;
+    const besideLeft = fabRect.left - PANEL_GAP - panelWidth;
+    const besideRight = fabRect.right + PANEL_GAP;
+    const canFitBeside = position.side === 'right'
+      ? besideLeft >= EDGE
+      : besideRight + panelWidth <= width - EDGE;
+
+    let left;
+    let top;
+    let origin;
+
+    if (canFitBeside) {
+      left = position.side === 'right' ? besideLeft : besideRight;
+      top = clamp(
+        fabRect.top + FAB_SIZE / 2 - panelHeight / 2,
+        EDGE,
+        Math.max(EDGE, height - panelHeight - EDGE)
+      );
+      origin = position.side === 'right' ? 'right center' : 'left center';
+    } else {
+      left = Math.max(EDGE, (width - panelWidth) / 2);
+      const belowTop = fabRect.bottom + PANEL_GAP;
+      const aboveTop = fabRect.top - PANEL_GAP - panelHeight;
+      if (belowTop + panelHeight <= height - EDGE) top = belowTop;
+      else if (aboveTop >= EDGE) top = aboveTop;
+      else top = EDGE;
+      origin = 'center center';
+    }
+
+    panel.style.left = Math.round(left) + 'px';
+    panel.style.top = Math.round(top) + 'px';
+    panel.style.transformOrigin = origin;
+  }
+
+  function openPanel() {
+    if (panelOpen || !root || !fab) return;
+    panelOpen = true;
+    const copyEnabled = isTiCopierEnabled();
+    const dictEnabled = isHoverDictEnabled();
+    const videoHiderEnabled = isSolutionVideoHiderEnabled();
+
+    panel = document.createElement('section');
+    panel.id = 'fa-panel';
+    panel.className = 'fa-panel';
+    panel.setAttribute('role', 'dialog');
+    panel.setAttribute('aria-label', 'FoxBili助手面板');
+    panel.innerHTML = `
+      <div class="fa-head">
+        <span class="fa-dot"></span>
+        <span class="fa-title">FoxBili助手</span>
+        <span class="fa-ver">v${VERSION}</span>
+        <span class="fa-spacer"></span>
+        <button class="fa-close" type="button" aria-label="关闭">✕</button>
+      </div>
+      <div class="fa-body">
+        <div class="fa-feature-list">
+          <div class="fa-feature-row">
+            <span class="fa-feature-name">复制题目</span>
+            <button class="fa-switch" type="button" role="switch" data-feature="ti-copier" aria-label="复制题目" aria-checked="${copyEnabled}"><span class="fa-switch-thumb" aria-hidden="true"></span></button>
+          </div>
+          <div class="fa-feature-row">
+            <span class="fa-feature-name">划词查词</span>
+            <button class="fa-switch" type="button" role="switch" data-feature="hover-dict" aria-label="划词查词" aria-checked="${dictEnabled}"><span class="fa-switch-thumb" aria-hidden="true"></span></button>
+          </div>
+          <div class="fa-feature-row">
+            <span class="fa-feature-name">隐藏解析视频</span>
+            <button class="fa-switch" type="button" role="switch" data-feature="solution-video-hider" aria-label="隐藏解析视频" aria-checked="${videoHiderEnabled}"><span class="fa-switch-thumb" aria-hidden="true"></span></button>
+          </div>
+          <button class="fa-feature-row fa-action" type="button" data-action="wordbook">
+            <span class="fa-feature-name">生词本</span>
+            <span class="fa-chevron" aria-hidden="true">›</span>
+          </button>
+          <button class="fa-feature-row fa-action" type="button" data-action="question-collect">
+            <span class="fa-feature-name">题目收藏</span>
+            <span class="fa-chevron" aria-hidden="true">›</span>
+          </button>
+          <button class="fa-feature-row fa-action" type="button" data-action="focus-practice">
+            <span class="fa-feature-name">专注模式</span>
+            <span class="fa-chevron" aria-hidden="true">›</span>
+          </button>
+          <button class="fa-feature-row fa-action" type="button" data-action="print-layout">
+            <span class="fa-feature-name">试卷打印</span>
+            <span class="fa-chevron" aria-hidden="true">›</span>
+          </button>
+          <button class="fa-feature-row fa-action" type="button" data-action="webdav">
+            <span class="fa-feature-name">WebDAV设置</span>
+            <span class="fa-chevron" aria-hidden="true">›</span>
+          </button>
+        </div>
+      </div>
+    `;
+    panel.addEventListener('pointerdown', (e) => e.stopPropagation());
+    panel.addEventListener('click', (e) => e.stopPropagation());
+    panel.querySelector('.fa-close').addEventListener('click', closePanel);
+    panel.querySelectorAll('.fa-switch').forEach((switchEl) => {
+      switchEl.addEventListener('click', () => {
+        const next = switchEl.getAttribute('aria-checked') !== 'true';
+        switchEl.setAttribute('aria-checked', String(next));
+        if (switchEl.getAttribute('data-feature') === 'ti-copier') {
+          saveTiCopierEnabled(next);
+          syncTiCopier(next);
+        } else if (switchEl.getAttribute('data-feature') === 'hover-dict') {
+          saveHoverDictEnabled(next);
+          syncHoverDict(next);
+        } else if (switchEl.getAttribute('data-feature') === 'solution-video-hider') {
+          saveSolutionVideoHiderEnabled(next);
+          syncSolutionVideoHider(next);
+        }
+      });
+    });
+    panel.querySelector('[data-action="wordbook"]').addEventListener('click', () => {
+      const module = moduleApi('hoverDict');
+      closePanel();
+      if (module && typeof module.openWordbook === 'function') module.openWordbook();
+    });
+    panel.querySelector('[data-action="print-layout"]').addEventListener('click', () => {
+      const module = moduleApi('printLayout');
+      closePanel();
+      if (module && typeof module.open === 'function') module.open();
+    });
+    panel.querySelector('[data-action="question-collect"]').addEventListener('click', () => {
+      const module = moduleApi('questionCollector');
+      closePanel();
+      if (module && typeof module.open === 'function') module.open();
+    });
+    panel.querySelector('[data-action="focus-practice"]').addEventListener('click', () => {
+      const module = moduleApi('focusPractice');
+      closePanel();
+      if (module && typeof module.open === 'function') module.open();
+    });
+    panel.querySelector('[data-action="webdav"]').addEventListener('click', () => {
+      const module = moduleApi('webdav');
+      closePanel();
+      if (module && typeof module.openSettings === 'function') module.openSettings();
+    });
+
+    root.appendChild(panel);
+    layoutPanel();
+    void panel.offsetWidth;
+    panel.classList.add('open');
+    fab.classList.add('open');
+    fab.setAttribute('aria-label', '关闭FoxBili助手');
+    fab.setAttribute('aria-expanded', 'true');
+  }
+
+  function closePanel() {
+    if (!panelOpen) return;
+    panelOpen = false;
+    const oldPanel = panel;
+    panel = null;
+    fab.classList.remove('open');
+    fab.setAttribute('aria-label', '打开FoxBili助手');
+    fab.setAttribute('aria-expanded', 'false');
+    if (oldPanel) {
+      oldPanel.classList.remove('open');
+      setTimeout(() => oldPanel.remove(), 180);
+    }
+  }
+
+  function togglePanel() {
+    if (panelOpen) closePanel();
+    else openPanel();
+  }
+
+  function finishDrag(event) {
+    if (!drag || event.pointerId !== drag.pointerId) return;
+    const current = drag;
+    drag = null;
+
+    if (fab.hasPointerCapture(event.pointerId)) {
+      fab.releasePointerCapture(event.pointerId);
+    }
+    fab.classList.remove('dragging');
+
+    if (current.moved) {
+      suppressClick = true;
+      clearTimeout(suppressClickTimer);
+      suppressClickTimer = setTimeout(() => { suppressClick = false; }, 80);
+      const draggedLeft = parseFloat(fab.style.left);
+      const draggedTop = parseFloat(fab.style.top);
+      snapAfterDrag(
+        Number.isFinite(draggedLeft) ? draggedLeft : current.originLeft,
+        Number.isFinite(draggedTop) ? draggedTop : current.originTop
+      );
+      if (panelOpen) layoutPanel();
+    } else if (event.type === 'pointerup') {
+      suppressClick = true;
+      clearTimeout(suppressClickTimer);
+      suppressClickTimer = setTimeout(() => { suppressClick = false; }, 80);
+      togglePanel();
+    }
+  }
+
+  function createFab() {
+    fab = document.createElement('button');
+    fab.id = 'fa-fab';
+    fab.className = 'fa-fab';
+    fab.type = 'button';
+  fab.title = 'FoxBili助手：点击打开，拖动可吸附';
+  fab.setAttribute('aria-label', '打开FoxBili助手');
+    fab.setAttribute('aria-controls', 'fa-panel');
+    fab.setAttribute('aria-expanded', 'false');
+    fab.innerHTML = `
+      <span class="fa-fab-icon" aria-hidden="true">
+        <img class="fa-fab-art fa-fab-art--egg" src="${FAB_EGG_SRC}" alt="" draggable="false">
+        <img class="fa-fab-art fa-fab-art--fox" src="${FAB_FOX_SRC}" alt="" draggable="false">
+      </span>
+      <span class="fa-fab-burst" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></span>
+      <span class="fa-fab-dot" aria-hidden="true"></span>
+    `;
+
+    fab.addEventListener('pointerdown', (event) => {
+      if (!event.isPrimary || event.button !== 0) return;
+      event.stopPropagation();
+      drag = {
+        pointerId: event.pointerId,
+        startX: event.clientX,
+        startY: event.clientY,
+        originLeft: parseFloat(fab.style.left) || fab.getBoundingClientRect().left,
+        originTop: parseFloat(fab.style.top) || fab.getBoundingClientRect().top,
+        moved: false,
+      };
+      try { fab.setPointerCapture(event.pointerId); } catch (e) { /* 忽略 */ }
+    });
+
+    fab.addEventListener('pointermove', (event) => {
+      if (!drag || event.pointerId !== drag.pointerId) return;
+      const dx = event.clientX - drag.startX;
+      const dy = event.clientY - drag.startY;
+      if (!drag.moved && Math.hypot(dx, dy) < DRAG_THRESHOLD) return;
+      if (!drag.moved) {
+        drag.moved = true;
+        clearTimeout(snapTimer);
+        fab.classList.remove('snapping');
+        fab.classList.add('dragging');
+        if (panelOpen) closePanel();
+      }
+      event.preventDefault();
+      const { width, height } = viewport();
+      const left = clamp(drag.originLeft + dx, 0, Math.max(0, width - FAB_SIZE));
+      const top = clamp(drag.originTop + dy, 0, Math.max(0, height - FAB_SIZE));
+      fab.style.left = Math.round(left) + 'px';
+      fab.style.top = Math.round(top) + 'px';
+    });
+
+    fab.addEventListener('pointerup', finishDrag);
+    fab.addEventListener('pointercancel', finishDrag);
+
+    fab.addEventListener('click', (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+      if (suppressClick) {
+        suppressClick = false;
+        clearTimeout(suppressClickTimer);
+        return;
+      }
+      if (event.detail === 0) togglePanel();
+    });
+
+    root.appendChild(fab);
+  }
+
+  function handleViewportChange() {
+    if (drag) return;
+    applySnappedPosition(false);
+    if (panelOpen) layoutPanel();
+  }
+
+  function init() {
+    if (document.getElementById(HOST_ID)) return;
+
+    host = document.createElement('div');
+    host.id = HOST_ID;
+    const shadow = host.attachShadow({ mode: 'open' });
+
+    const style = document.createElement('style');
+    style.textContent = GM_getResourceText(CSS_RESOURCE_NAME) || '';
+    shadow.appendChild(style);
+
+    root = document.createElement('div');
+    shadow.appendChild(root);
+    createFab();
+    document.body.appendChild(host);
+    applySnappedPosition(false);
+
+    window.addEventListener('resize', handleViewportChange, { passive: true });
+    window.addEventListener('orientationchange', () => {
+      setTimeout(handleViewportChange, 120);
+    }, { passive: true });
+
+    const hoverDict = moduleApi('hoverDict');
+    if (hoverDict && typeof hoverDict.configure === 'function') {
+      hoverDict.configure(GM_getResourceText(HOVER_DICT_CSS_RESOURCE_NAME) || '');
+    }
+    configureWebdav();
+    const printLayout = moduleApi('printLayout');
+    if (printLayout && typeof printLayout.configure === 'function') {
+      printLayout.configure(
+        GM_getResourceText(PRINT_LAYOUT_CSS_RESOURCE_NAME) || '',
+        GM_getResourceText(PRINT_DOCUMENT_CSS_RESOURCE_NAME) || ''
+      );
+    }
+    const selectorCss = GM_getResourceText(QUESTION_SELECTOR_CSS_RESOURCE_NAME) || '';
+    const questionSelector = moduleApi('questionSelector');
+    if (questionSelector && typeof questionSelector.configure === 'function') {
+      questionSelector.configure(selectorCss);
+    }
+    const questionCollector = moduleApi('questionCollector');
+    if (questionCollector && typeof questionCollector.configure === 'function') {
+      questionCollector.configure(selectorCss);
+    }
+    const focusPractice = moduleApi('focusPractice');
+    if (focusPractice && typeof focusPractice.configure === 'function') {
+      focusPractice.configure(GM_getResourceText(FOCUS_PRACTICE_CSS_RESOURCE_NAME) || '');
+    }
+    syncTiCopier(isTiCopierEnabled());
+    syncHoverDict(isHoverDictEnabled());
+    syncSolutionVideoHider(isSolutionVideoHiderEnabled());
+  }
+
+  function boot() {
+    if (!document.body) {
+      setTimeout(boot, 100);
+      return;
+    }
+    let wordbookPage = false;
+    try {
+      wordbookPage =
+        new URL(location.href).searchParams.get('foxbili') === 'wordbook' ||
+        location.hash === '#foxbili-wordbook';
+    } catch (err) { /* 忽略无效地址 */ }
+    if (wordbookPage) {
+      const dict = moduleApi('hoverDict');
+      if (dict && typeof dict.configure === 'function') {
+        dict.configure(GM_getResourceText(HOVER_DICT_CSS_RESOURCE_NAME) || '');
+      }
+      if (dict && typeof dict.mountWordbookPage === 'function') dict.mountWordbookPage();
+      return;
+    }
+    init();
+  }
+
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', boot, { once: true });
+  } else {
+    boot();
+  }
+})();

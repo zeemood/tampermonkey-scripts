@@ -12,22 +12,38 @@
   const CACHE_TTL = 30 * 24 * 60 * 60 * 1000;
   const CACHE_MAX = 500;
   const SELECTION_DELAY = 260;
-  const TOUCH_SELECTION_DELAY = 500;
+  const TOUCH_HOLD_DELAY = 450;
+  const TOUCH_MOVE_TOLERANCE = 10;
   const SELECTION_MAX = 24;
   const SELECTION_RE = /^[\u3400-\u9fff]+$/;
   const EDGE_PUNCT_RE = /^[\s，。；：！？、,.!?;:'"“”‘’（）()《》〈〉【】\[\]{}—…·]+|[\s，。；：！？、,.!?;:'"“”‘’（）()《》〈〉【】\[\]{}—…·]+$/g;
+  const TOUCH_GUARD_CLASS = 'foxbili-touch-lookup';
+  const TOUCH_GUARD_STYLE_ID = 'foxbili-touch-lookup-guard-style';
+  const TOUCH_GUARD_CSS =
+    'html.foxbili-touch-lookup, html.foxbili-touch-lookup body {' +
+      '-webkit-user-select:none!important;user-select:none!important;-webkit-touch-callout:none!important;' +
+    '}' +
+    'html.foxbili-touch-lookup body * {' +
+      '-webkit-user-select:none!important;user-select:none!important;-webkit-touch-callout:none!important;' +
+    '}' +
+    'html.foxbili-touch-lookup body input, html.foxbili-touch-lookup body textarea,' +
+    'html.foxbili-touch-lookup body [contenteditable="true"] {' +
+      '-webkit-user-select:text!important;user-select:text!important;' +
+    '}';
 
   let cssText = '';
   let enabled = false;
   let host = null;
   let shadow = null;
   let styleEl = null;
+  let highlightEl = null;
   let tipEl = null;
   let chipEl = null;
   let chipHit = null;
   let lastPointerType = '';
   let touchLookupMode = false;
-  let suppressCollapsedSelectionChange = false;
+  let touchHoldTimer = 0;
+  let touchSession = null;
   let pageHost = null;
   let pageShadow = null;
   let pageStyleEl = null;
@@ -164,7 +180,98 @@
   function setInputMode(pointerType) {
     if (pointerType !== 'mouse' && pointerType !== 'touch' && pointerType !== 'pen') return;
     lastPointerType = pointerType;
-    touchLookupMode = pointerType === 'touch' || pointerType === 'pen';
+    // 只有手指长按走自定义划词；鼠标（含手写笔）保留原生选区和自动查询。
+    touchLookupMode = pointerType === 'touch';
+    syncTouchGuard();
+  }
+
+  // 安卓/iOS 的系统复制菜单由系统绘制，JS 拦不住；只要长按能形成原生选区，菜单就会出现。
+  // 触屏模式因此禁掉正文的原生选区，由长按计时器和自定义高亮接管，鼠标/触控笔不受影响。
+  function syncTouchGuard() {
+    const root = document.documentElement;
+    if (!root) return;
+    const active = !!(enabled && usesTouchLookup() && !pageOpen);
+    root.classList.toggle(TOUCH_GUARD_CLASS, active);
+    if (!active) return;
+    let guard = document.getElementById(TOUCH_GUARD_STYLE_ID);
+    if (!guard) {
+      guard = document.createElement('style');
+      guard.id = TOUCH_GUARD_STYLE_ID;
+      (document.head || root).appendChild(guard);
+    }
+    if (guard.textContent !== TOUCH_GUARD_CSS) guard.textContent = TOUCH_GUARD_CSS;
+  }
+
+  function chineseCharIndexAt(text, offset) {
+    if (!text) return -1;
+    const index = clamp(Math.trunc(Number(offset) || 0), 0, text.length - 1);
+    if (SELECTION_RE.test(text.charAt(index))) return index;
+    if (index > 0 && SELECTION_RE.test(text.charAt(index - 1))) return index - 1;
+    return -1;
+  }
+
+  function touchCharAtPoint(x, y) {
+    let node = null;
+    let offset = 0;
+    try {
+      if (typeof document.caretRangeFromPoint === 'function') {
+        const range = document.caretRangeFromPoint(x, y);
+        if (range) {
+          node = range.startContainer;
+          offset = range.startOffset;
+        }
+      } else if (typeof document.caretPositionFromPoint === 'function') {
+        const position = document.caretPositionFromPoint(x, y);
+        if (position) {
+          node = position.offsetNode;
+          offset = position.offset;
+        }
+      }
+    } catch (err) {
+      return null;
+    }
+    if (!node || node.nodeType !== 3 || !inContentZone(elementForNode(node))) return null;
+    const text = node.nodeValue || '';
+    const index = chineseCharIndexAt(text, offset);
+    return index >= 0 ? { node, index } : null;
+  }
+
+  // 优先按中文词边界选中整个词（如“苹果”）；运行环境没有 Intl.Segmenter 时退回单字。
+  function naturalWordRange(node, charIndex) {
+    const text = node.nodeValue || '';
+    let start = charIndex;
+    let end = charIndex + 1;
+    try {
+      if (typeof Intl !== 'undefined' && typeof Intl.Segmenter === 'function') {
+        const segments = new Intl.Segmenter('zh-CN', { granularity: 'word' }).segment(text);
+        for (const part of segments) {
+          const partStart = part.index;
+          const partEnd = partStart + part.segment.length;
+          if (charIndex < partStart || charIndex >= partEnd) continue;
+          if (part.isWordLike && SELECTION_RE.test(part.segment)) {
+            start = partStart;
+            end = partEnd;
+          }
+          break;
+        }
+      }
+    } catch (err) {
+      start = charIndex;
+      end = charIndex + 1;
+    }
+    end = Math.min(end, start + SELECTION_MAX);
+    return { node, start, end };
+  }
+
+  function rangeForWord(word) {
+    const range = document.createRange();
+    try {
+      range.setStart(word.node, word.start);
+      range.setEnd(word.node, word.end);
+    } catch (err) {
+      return null;
+    }
+    return range;
   }
 
   /* ================= 在线查词 ================= */
@@ -985,6 +1092,12 @@
     styleEl.textContent = cssText;
     shadow.appendChild(styleEl);
 
+    highlightEl = document.createElement('div');
+    highlightEl.className = 'ed-highlight';
+    highlightEl.hidden = true;
+    highlightEl.setAttribute('aria-hidden', 'true');
+    shadow.appendChild(highlightEl);
+
     tipEl = document.createElement('div');
     tipEl.className = 'ed-tip';
     tipEl.hidden = true;
@@ -1191,9 +1304,43 @@
     positionFloatingElement(tipEl, range, false);
   }
 
+  function renderHighlight(range) {
+    if (!highlightEl || !range || range.collapsed) {
+      if (highlightEl) {
+        highlightEl.textContent = '';
+        highlightEl.hidden = true;
+      }
+      return;
+    }
+    let rects = [];
+    try {
+      rects = Array.from(range.getClientRects());
+      if (!rects.length) rects = [range.getBoundingClientRect()];
+    } catch (err) {
+      rects = [];
+    }
+    rects = rects.filter((rect) => rect && rect.width >= 1 && rect.height >= 1).slice(0, 64);
+    highlightEl.textContent = '';
+    if (!rects.length) {
+      highlightEl.hidden = true;
+      return;
+    }
+    rects.forEach((rect) => {
+      const mark = document.createElement('span');
+      mark.className = 'ed-highlight-rect';
+      mark.style.left = Math.round(rect.left) + 'px';
+      mark.style.top = Math.round(rect.top) + 'px';
+      mark.style.width = Math.round(rect.width) + 'px';
+      mark.style.height = Math.round(rect.height) + 'px';
+      highlightEl.appendChild(mark);
+    });
+    highlightEl.hidden = false;
+  }
+
   function hideLookupChip() {
     chipHit = null;
     if (chipEl) chipEl.hidden = true;
+    renderHighlight(null);
   }
 
   function showLookupChip(hit) {
@@ -1207,21 +1354,7 @@
     chipEl.hidden = false;
     chipEl.setAttribute('aria-label', '查询「' + hit.word + '」');
     positionFloatingElement(chipEl, hit.range, true);
-  }
-
-  // 移动浏览器的原生选择菜单由系统绘制，网页无法通过事件拦截。选词稳定后收起系统选区，
-  // 系统菜单随之关闭；位置与词语已保存在 chipHit 中，点按“查词”仍可继续使用。
-  function dismissNativeSelectionForChip() {
-    const selection = window.getSelection && window.getSelection();
-    if (!selection || !selection.rangeCount) return;
-    suppressCollapsedSelectionChange = true;
-    try {
-      selection.removeAllRanges();
-      setTimeout(() => { suppressCollapsedSelectionChange = false; }, 80);
-    } catch (err) {
-      suppressCollapsedSelectionChange = false;
-      /* 旧版 WebView 不支持时保留原选区 */
-    }
+    renderHighlight(hit.range);
   }
 
   function showTip(word, data, range) {
@@ -1230,6 +1363,7 @@
     tipEl.hidden = false;
     tipEl.classList.add('is-visible');
     positionTip(range);
+    renderHighlight(range);
   }
 
   function clearSelectionTimer() {
@@ -1250,6 +1384,7 @@
       tipEl.classList.remove('is-visible');
       tipEl.hidden = true;
     }
+    renderHighlight(null);
   }
 
   function scheduleSelectionLookup(delay) {
@@ -1263,11 +1398,7 @@
         hideTip();
         return;
       }
-      if (usesTouchLookup()) {
-        showLookupChip(hit);
-        dismissNativeSelectionForChip();
-        return;
-      }
+      if (usesTouchLookup()) return;
       hideLookupChip();
       if (currentWord === hit.word && tipEl && !tipEl.hidden) {
         currentRange = hit.range;
@@ -1312,18 +1443,8 @@
     if (!enabled || pageOpen) return;
     if (pointerDownForSelection) return;
     if (Date.now() < holdSelectionUntil) return;
-    if (usesTouchLookup()) {
-      const selection = window.getSelection && window.getSelection();
-      const collapsed = !selection || !selection.rangeCount || selection.isCollapsed;
-      if (collapsed && suppressCollapsedSelectionChange) {
-        suppressCollapsedSelectionChange = false;
-        return;
-      }
-      suppressCollapsedSelectionChange = false;
-      hideLookupChip();
-      scheduleSelectionLookup(TOUCH_SELECTION_DELAY);
-      return;
-    }
+    // 触屏选词不再依赖原生 selectionchange；原生选区已被 touch guard 禁用。
+    if (usesTouchLookup()) return;
     scheduleSelectionLookup(SELECTION_DELAY);
   }
 
@@ -1332,12 +1453,13 @@
     const path = event.composedPath ? event.composedPath() : [];
     if (host && path.indexOf(host) >= 0) return;
     if (Date.now() < holdSelectionUntil) return;
-    scheduleSelectionLookup(usesTouchLookup() ? TOUCH_SELECTION_DELAY : 0);
+    if (usesTouchLookup()) return;
+    scheduleSelectionLookup(0);
   }
 
   function onPointerDown(event) {
     setInputMode(event.pointerType);
-    suppressCollapsedSelectionChange = false;
+    if (event.pointerType === 'touch') return;
     const path = event.composedPath ? event.composedPath() : [];
     if (host && path.indexOf(host) >= 0) {
       holdSelectionUntil = Date.now() + 1500;
@@ -1351,39 +1473,148 @@
   }
 
   function onPointerUp(event) {
+    if (event.pointerType === 'touch') return;
     pointerDownForSelection = false;
     onSelectionGestureEnd(event);
   }
 
+  function findTouch(list, identifier) {
+    if (!list) return null;
+    for (let i = 0; i < list.length; i += 1) {
+      const touch = list[i];
+      if (touch && touch.identifier === identifier) return touch;
+    }
+    return identifier == null && list.length === 1 ? list[0] : null;
+  }
+
+  function cancelTouchSelection() {
+    clearTimeout(touchHoldTimer);
+    touchHoldTimer = 0;
+    if (touchSession) {
+      touchSession.cancelled = true;
+      touchSession = null;
+    }
+  }
+
   function onTouchStart(event) {
     setInputMode('touch');
-    suppressCollapsedSelectionChange = false;
+    clearSelectionTimer();
+    cancelTouchSelection();
+    pointerDownForSelection = false;
     const path = event.composedPath ? event.composedPath() : [];
     if (host && path.indexOf(host) >= 0) return;
     if (pageHost && path.indexOf(pageHost) >= 0) return;
     holdSelectionUntil = 0;
-    pointerDownForSelection = true;
-    clearSelectionTimer();
-    if ((tipEl && !tipEl.hidden) || (chipEl && !chipEl.hidden)) hideTip();
+    // 新手势开始：清掉上一轮的按钮、词卡和高亮。
+    hideTip();
+    if (!enabled || pageOpen) return;
+    if (event.touches && event.touches.length > 1) return;
+    const touch = event.touches && event.touches[0];
+    if (!touch) return;
+    const session = {
+      identifier: touch.identifier,
+      startX: touch.clientX,
+      startY: touch.clientY,
+      moved: false,
+      active: false,
+      word: null,
+      cancelled: false,
+    };
+    touchSession = session;
+    touchHoldTimer = setTimeout(() => {
+      touchHoldTimer = 0;
+      if (touchSession !== session || session.cancelled || session.moved) return;
+      if (!enabled || pageOpen) return;
+      const point = touchCharAtPoint(session.startX, session.startY);
+      if (!point) return;
+      const word = naturalWordRange(point.node, point.index);
+      const range = rangeForWord(word);
+      if (!range) return;
+      session.active = true;
+      session.word = word;
+      holdSelectionUntil = Date.now() + 1500;
+      showLookupChip({
+        word: (word.node.nodeValue || '').slice(word.start, word.end),
+        range,
+      });
+    }, TOUCH_HOLD_DELAY);
+  }
+
+  function onTouchMove(event) {
+    setInputMode('touch');
+    const session = touchSession;
+    if (!session || session.cancelled) return;
+    const touch = findTouch(event.touches, session.identifier);
+    if (!touch) return;
+    if (!session.active) {
+      const dx = touch.clientX - session.startX;
+      const dy = touch.clientY - session.startY;
+      if (Math.abs(dx) > TOUCH_MOVE_TOLERANCE || Math.abs(dy) > TOUCH_MOVE_TOLERANCE) {
+        // 长按计时前明显滑动 → 滚动/拖拽，取消选词。
+        session.moved = true;
+        cancelTouchSelection();
+      }
+      return;
+    }
+    const word = session.word;
+    if (!word) return;
+    // 长按已选中：这次拖动是在扩选，别让页面跟着滚。
+    if (event.cancelable) event.preventDefault();
+    const point = touchCharAtPoint(touch.clientX, touch.clientY);
+    if (!point || point.node !== word.node) return;
+    const text = word.node.nodeValue || '';
+    const start = Math.min(word.start, point.index);
+    const end = Math.min(Math.max(word.end, point.index + 1), word.start + SELECTION_MAX);
+    const range = rangeForWord({ node: word.node, start, end });
+    if (range) showLookupChip({ word: text.slice(start, end), range });
   }
 
   function onTouchEnd(event) {
     setInputMode('touch');
     const path = event.composedPath ? event.composedPath() : [];
-    if (host && path.indexOf(host) >= 0) return;
+    if (host && path.indexOf(host) >= 0) {
+      cancelTouchSelection();
+      pointerDownForSelection = false;
+      return;
+    }
+    const session = touchSession;
+    if (!session) {
+      pointerDownForSelection = false;
+      return;
+    }
+    if (!findTouch(event.changedTouches, session.identifier)) return;
+    clearTimeout(touchHoldTimer);
+    touchHoldTimer = 0;
+    touchSession = null;
     pointerDownForSelection = false;
-    onSelectionGestureEnd(event);
+    if (session.active) {
+      // 保留自定义高亮和“查词”按钮，直到点按钮、点别处或主动关闭。
+      holdSelectionUntil = Date.now() + 1500;
+    }
+  }
+
+  function onTouchCancel() {
+    const session = touchSession;
+    cancelTouchSelection();
+    pointerDownForSelection = false;
+    if (session && session.active) hideTip();
   }
 
   function onViewportChange() {
-    if (tipEl && !tipEl.hidden && currentRange) positionTip(currentRange);
-    if (chipEl && !chipEl.hidden && chipHit) positionFloatingElement(chipEl, chipHit.range, true);
+    if (tipEl && !tipEl.hidden && currentRange) {
+      positionTip(currentRange);
+      renderHighlight(currentRange);
+    }
+    if (chipEl && !chipEl.hidden && chipHit) {
+      positionFloatingElement(chipEl, chipHit.range, true);
+      renderHighlight(chipHit.range);
+    }
   }
 
   function onChipClick(event) {
     event.preventDefault();
     event.stopPropagation();
-    const hit = selectedTextRange() || chipHit;
+    const hit = chipHit;
     hideLookupChip();
     if (hit) activateSelection(hit);
   }
@@ -1430,8 +1661,9 @@
     document.addEventListener('pointerup', onPointerUp, true);
     document.addEventListener('pointercancel', onPointerUp, true);
     document.addEventListener('touchstart', onTouchStart, { capture: true, passive: true });
+    document.addEventListener('touchmove', onTouchMove, { capture: true, passive: false });
     document.addEventListener('touchend', onTouchEnd, { capture: true, passive: true });
-    document.addEventListener('touchcancel', onTouchEnd, { capture: true, passive: true });
+    document.addEventListener('touchcancel', onTouchCancel, { capture: true, passive: true });
     document.addEventListener('scroll', onViewportChange, true);
     window.addEventListener('resize', onViewportChange, { passive: true });
     listenersAttached = true;
@@ -1446,8 +1678,9 @@
     document.removeEventListener('pointerup', onPointerUp, true);
     document.removeEventListener('pointercancel', onPointerUp, true);
     document.removeEventListener('touchstart', onTouchStart, true);
+    document.removeEventListener('touchmove', onTouchMove, true);
     document.removeEventListener('touchend', onTouchEnd, true);
-    document.removeEventListener('touchcancel', onTouchEnd, true);
+    document.removeEventListener('touchcancel', onTouchCancel, true);
     document.removeEventListener('scroll', onViewportChange, true);
     window.removeEventListener('resize', onViewportChange);
     listenersAttached = false;
@@ -1457,14 +1690,18 @@
     if (typeof nextCss === 'string') configure(nextCss);
     enabled = true;
     attachListeners();
+    syncTouchGuard();
   }
 
   function disable() {
     enabled = false;
     pointerDownForSelection = false;
     holdSelectionUntil = 0;
+    clearSelectionTimer();
+    cancelTouchSelection();
     detachListeners();
     hideTip();
+    syncTouchGuard();
   }
 
   function wordbookPageUrl() {

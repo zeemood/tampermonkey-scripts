@@ -11,6 +11,23 @@
   pointer-events: auto;
 }
 
+.ed-highlight {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+}
+
+.ed-highlight[hidden] { display: none !important; }
+
+.ed-highlight-rect {
+  position: fixed;
+  display: block;
+  border-radius: 3px;
+  background: rgba(255, 208, 64, .52);
+  box-shadow: 0 0 0 1px rgba(240, 170, 0, .18);
+  pointer-events: none;
+}
+
 .ed-tip {
   position: fixed;
   display: flex;

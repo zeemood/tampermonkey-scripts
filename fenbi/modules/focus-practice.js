@@ -1543,8 +1543,13 @@
     const readyToSubmit = selectedIndexes(q, index).length > 0;
     return (
       '<button type="button" class="efp-review-submit ' + extraClass + '" data-efp-act="review-submit" ' +
-        'data-efp-qi="' + index + '" title="提交本题并判分" aria-label="提交第 ' + esc(q.num) + ' 题并判分"' +
-        (readyToSubmit ? '' : ' disabled') + '>提交</button>'
+        'data-efp-qi="' + index + '" title="' + (readyToSubmit ? '确认所选答案并判分' : '选好答案后可提交判分') + '" ' +
+        'aria-label="提交第 ' + esc(q.num) + ' 题并判分"' + (readyToSubmit ? '' : ' disabled') + '>' +
+        '<svg class="efp-review-submit-icon" viewBox="0 0 16 16" aria-hidden="true" focusable="false">' +
+          '<path d="M3.4 8.4l3 3 6.2-6.8" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>' +
+        '</svg>' +
+        '<span class="efp-review-submit-text">提交</span>' +
+      '</button>'
     );
   }
 
@@ -1588,6 +1593,7 @@
       if (lboxSubmit) {
         if (q.__review && !q.__reviewJudged && q.multiple) {
           lboxSubmit.disabled = picks.length === 0;
+          lboxSubmit.title = picks.length ? '确认所选答案并判分' : '选好答案后可提交判分';
         } else {
           lboxSubmit.remove();
           lbox.classList.remove('has-submit');
@@ -1601,7 +1607,10 @@
       row.classList.toggle('has-submit', canSubmit);
       const rowSubmit = row.querySelector('.efp-bubble-submit');
       if (rowSubmit) {
-        if (canSubmit) rowSubmit.disabled = picks.length === 0;
+        if (canSubmit) {
+          rowSubmit.disabled = picks.length === 0;
+          rowSubmit.title = picks.length ? '确认所选答案并判分' : '选好答案后可提交判分';
+        }
         else rowSubmit.remove();
       }
       row.querySelectorAll('.efp-bubble[data-efp-opt]').forEach((button) => {
@@ -1639,7 +1648,6 @@
       '<div class="efp-lbox' + (submit ? ' has-submit' : '') + '" data-efp-lbox role="group" aria-label="第 ' + esc(q.num) + ' 题快速选项">' +
         '<button type="button" class="efp-lbox-grip" data-efp-lbox-drag ' +
           'aria-label="拖动浮动选项栏" title="拖动浮动选项栏">⋮⋮</button>' +
-        (q.multiple ? '<span class="efp-lbox-kind">多选</span>' : '') +
         '<button type="button" class="efp-lbox-nav" data-efp-act="prev" aria-label="上一题" title="上一题"' +
           (atStart ? ' disabled' : '') + '>‹</button>' +
         '<div class="efp-lbox-keys">' + keys + '</div>' +

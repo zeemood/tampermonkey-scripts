@@ -517,7 +517,7 @@
     notice(timerPaused ? '计时已暂停' : '计时已继续');
   }
 
-  // 草稿纸独立显示，而且整场练习共用同一张：只按页面/试卷区分，不随题目或材料切换。
+  // 草稿纸按题目隔离；题号、题型或页面顺序变化时，优先使用粉笔稳定的题目键。
   function paperId() {
     return hashString([location.host, location.pathname, location.search].join('|'));
   }
@@ -526,7 +526,15 @@
     return DRAFT_PREFIX + paperId() + ':paper';
   }
 
-  // 材料的折叠状态仍按材料内容单独记忆；它不再是草稿存储的边界。
+  function questionDraftKey(q) {
+    if (!q) return '';
+    const identity = q.qkey
+      ? 'key|' + q.qkey
+      : 'content|' + [q.num, q.stem, q.options.map((option) => option.key + ':' + option.text).join('|')].join('|');
+    return DRAFT_PREFIX + paperId() + ':question:' + hashString(identity);
+  }
+
+  // 材料的折叠状态仍按材料内容单独记忆。
   function materialDraftKey(q) {
     if (!q || !q.material) return '';
     return DRAFT_PREFIX + paperId() + ':material:' + hashString('material|' + q.material);
@@ -534,7 +542,7 @@
 
   function currentDraftScope() {
     if (!active || !active.ready) return null;
-    return { kind: 'paper', key: paperDraftKey() };
+    return { kind: 'question', key: questionDraftKey(active.questions[active.idx]) };
   }
 
   function loadDraftBrush() {
@@ -635,32 +643,24 @@
     return out.slice(-DRAFT_MAX_STROKES);
   }
 
-  // 首次切到整卷共用草稿时，把本场最近一份旧版草稿（逐题或材料共享）搬进新草稿纸。
-  // 新键即使清空也保留空记录作为标记，之后不会被旧数据再次覆盖。
-  function migrateLegacyPaperDraft(key) {
+  // 旧版把整场练习画在同一张纸上。升级后只把这幅画迁到本次首先打开的那道题，绝不复刻到所有题。
+  function migrateSharedPaperDraft(key) {
     try {
+      const marker = DRAFT_PREFIX + paperId() + ':question-migrated';
+      if (localStorage.getItem(marker) !== null) return;
+      localStorage.setItem(marker, '1');
       if (localStorage.getItem(key) !== null) return;
-      const prefix = DRAFT_PREFIX + paperId() + ':';
-      let latest = null;
-      for (let i = 0; i < localStorage.length; i++) {
-        const itemKey = localStorage.key(i);
-        if (!itemKey || itemKey.indexOf(prefix + 'big:') !== 0 && itemKey.indexOf(prefix + 'material:') !== 0) continue;
-        const raw = JSON.parse(localStorage.getItem(itemKey) || 'null');
-        const strokes = sanitizeDraftRecord(raw);
-        if (!strokes.length) continue;
-        const updated = raw && Number.isFinite(Number(raw.updatedAt)) ? Number(raw.updatedAt) : 0;
-        if (!latest || updated > latest.updated) latest = { updated, strokes };
-      }
-      if (latest) {
-        localStorage.setItem(key, JSON.stringify({ v: 2, strokes: latest.strokes, updatedAt: Date.now() }));
-      }
+      const raw = JSON.parse(localStorage.getItem(paperDraftKey()) || 'null');
+      const strokes = sanitizeDraftRecord(raw);
+      if (!strokes.length) return;
+      localStorage.setItem(key, JSON.stringify({ v: 3, strokes, updatedAt: Date.now() }));
     } catch (err) { /* 旧草稿损坏或存储不可用时，按空白草稿开始 */ }
   }
 
   function getDraftRecord(key) {
     let record = active.draftCache.get(key);
     if (record) return record;
-    migrateLegacyPaperDraft(key);
+    migrateSharedPaperDraft(key);
     let strokes = [];
     try {
       const raw = localStorage.getItem(key);
@@ -678,9 +678,8 @@
     // 只落盘当前有效笔迹，避免刷新后把已撤销的笔画又恢复出来。
     const visible = record.strokes.slice(0, record.at);
     try {
-      // v2：沿用“横坐标按画纸宽度取比例、纵坐标取画纸内像素”的格式，兼容旧草稿。
-      // 空记录也保留：它同时标记这份共用草稿已经初始化，不能再用旧版逐题草稿覆盖。
-      localStorage.setItem(key, JSON.stringify({ v: 2, strokes: visible, updatedAt: Date.now() }));
+      // v3：横坐标按画纸宽度取比例、纵坐标取画纸内像素；每道题独立保存。
+      localStorage.setItem(key, JSON.stringify({ v: 3, strokes: visible, updatedAt: Date.now() }));
       active.draftSaveError = false;
     } catch (err) {
       active.draftSaveError = true;
@@ -1229,15 +1228,18 @@
     }
     active.idx = index;
     active.resetScroll = true;
+    // 草稿是每题独立的一层纸，进入下一题时总是自动展开，不继承上一题的收起状态。
+    active.draftOpen = true;
     saveSession();
-    // 只换题面区；透明草稿的 canvas 原地复用，整场练习的笔迹都不随翻题重放或清空。
+    // 只换题面区；透明草稿的 canvas 原地复用，切入该题自己的笔迹。
     reading.innerHTML = renderReading();
     scroller.scrollTop = 0;
     scroller.classList.remove('efp-page-enter');
     void scroller.offsetWidth;
     scroller.classList.add('efp-page-enter');
     active.resetScroll = false;
-    if (active.draftOpen) syncDraftSource();
+    if (!active.draftLayers.length) mountDraftLayers();
+    else syncDraftSource();
     syncShell();
     scrollBoardToCurrent(true);
   }
@@ -1264,7 +1266,7 @@
     setBoardOpen(false);
   }
 
-  // 草稿纸切换只改透明叠加层与顶栏工具的显隐，不重建画布，也不动共用的笔迹。
+  // 草稿纸切换只改透明叠加层与顶栏工具的显隐，不重建画布，也不动各题自己的笔迹。
   function toggleDraft(force) {
     if (!active || !active.ready || active.draftPointer) return;
     const next = typeof force === 'boolean' ? force : !active.draftOpen;
@@ -1278,7 +1280,7 @@
     if (next) mountDraftLayers();
   }
 
-  // 材料可收起，只隐藏阅读区里的材料；共同草稿属于材料数据源，折叠阅读不影响它。
+  // 材料可收起，只隐藏阅读区里的材料；草稿按题目独立保存，折叠阅读不影响它。
   function toggleMaterial() {
     if (!active || !active.ready) return;
     const key = materialDraftKey(active.questions[active.idx]);
@@ -1841,7 +1843,7 @@
     active.draftLayers = [];
   }
 
-  // 切题时保留同一 DOM canvas、原有宽高与像素缓冲；共用草稿纸始终指向同一份记录。
+  // 切题时复用同一 DOM canvas，但把数据源切到当前题目自己的草稿记录。
   function syncDraftSource() {
     if (!active || !active.draftOpen) return;
     const layer = active.draftLayers[0];
@@ -2455,12 +2457,13 @@
     active.idx = 0;
     active.picked = {};
     active.boardOpen = true;
-    active.draftOpen = false;
+    active.draftOpen = true;
     const saved = readSession(questions);
     if (saved) {
       active.idx = Number.isInteger(saved.idx) && saved.idx >= 0 && saved.idx < questions.length ? saved.idx : 0;
       active.boardOpen = typeof saved.boardOpen === 'boolean' ? saved.boardOpen : true;
-      active.draftOpen = saved.draftOpen === true;
+      // 草稿默认随专注模式打开；旧会话里记录的“已收起”不再影响初始化。
+      active.draftOpen = true;
       active.collapsedMaterials = new Set(
         Array.isArray(saved.collapsedMaterials)
           ? saved.collapsedMaterials.filter((key) => typeof key === 'string')
@@ -2687,7 +2690,7 @@
       idx: 0,
       picked: {},
       boardOpen: true,
-      draftOpen: false,
+      draftOpen: true,
       collapsedMaterials: new Set(),
       jumpError: '',
       notice: '',

@@ -27,6 +27,7 @@
   let chipHit = null;
   let lastPointerType = '';
   let touchLookupMode = false;
+  let suppressCollapsedSelectionChange = false;
   let pageHost = null;
   let pageShadow = null;
   let pageStyleEl = null;
@@ -150,7 +151,11 @@
   function usesTouchLookup() {
     if (lastPointerType) return touchLookupMode;
     try {
-      return !!(window.matchMedia && window.matchMedia('(pointer: coarse)').matches);
+      return !!(
+        (window.matchMedia && window.matchMedia('(pointer: coarse)').matches) ||
+        (navigator && navigator.maxTouchPoints > 0) ||
+        ('ontouchstart' in window)
+      );
     } catch (err) {
       return false;
     }
@@ -1204,6 +1209,21 @@
     positionFloatingElement(chipEl, hit.range, true);
   }
 
+  // 移动浏览器的原生选择菜单由系统绘制，网页无法通过事件拦截。选词稳定后收起系统选区，
+  // 系统菜单随之关闭；位置与词语已保存在 chipHit 中，点按“查词”仍可继续使用。
+  function dismissNativeSelectionForChip() {
+    const selection = window.getSelection && window.getSelection();
+    if (!selection || !selection.rangeCount) return;
+    suppressCollapsedSelectionChange = true;
+    try {
+      selection.removeAllRanges();
+      setTimeout(() => { suppressCollapsedSelectionChange = false; }, 80);
+    } catch (err) {
+      suppressCollapsedSelectionChange = false;
+      /* 旧版 WebView 不支持时保留原选区 */
+    }
+  }
+
   function showTip(word, data, range) {
     ensureHost();
     renderTip(word, data);
@@ -1245,6 +1265,7 @@
       }
       if (usesTouchLookup()) {
         showLookupChip(hit);
+        dismissNativeSelectionForChip();
         return;
       }
       hideLookupChip();
@@ -1292,6 +1313,13 @@
     if (pointerDownForSelection) return;
     if (Date.now() < holdSelectionUntil) return;
     if (usesTouchLookup()) {
+      const selection = window.getSelection && window.getSelection();
+      const collapsed = !selection || !selection.rangeCount || selection.isCollapsed;
+      if (collapsed && suppressCollapsedSelectionChange) {
+        suppressCollapsedSelectionChange = false;
+        return;
+      }
+      suppressCollapsedSelectionChange = false;
       hideLookupChip();
       scheduleSelectionLookup(TOUCH_SELECTION_DELAY);
       return;
@@ -1309,6 +1337,7 @@
 
   function onPointerDown(event) {
     setInputMode(event.pointerType);
+    suppressCollapsedSelectionChange = false;
     const path = event.composedPath ? event.composedPath() : [];
     if (host && path.indexOf(host) >= 0) {
       holdSelectionUntil = Date.now() + 1500;
@@ -1322,6 +1351,26 @@
   }
 
   function onPointerUp(event) {
+    pointerDownForSelection = false;
+    onSelectionGestureEnd(event);
+  }
+
+  function onTouchStart(event) {
+    setInputMode('touch');
+    suppressCollapsedSelectionChange = false;
+    const path = event.composedPath ? event.composedPath() : [];
+    if (host && path.indexOf(host) >= 0) return;
+    if (pageHost && path.indexOf(pageHost) >= 0) return;
+    holdSelectionUntil = 0;
+    pointerDownForSelection = true;
+    clearSelectionTimer();
+    if ((tipEl && !tipEl.hidden) || (chipEl && !chipEl.hidden)) hideTip();
+  }
+
+  function onTouchEnd(event) {
+    setInputMode('touch');
+    const path = event.composedPath ? event.composedPath() : [];
+    if (host && path.indexOf(host) >= 0) return;
     pointerDownForSelection = false;
     onSelectionGestureEnd(event);
   }
@@ -1380,6 +1429,9 @@
     document.addEventListener('pointerdown', onPointerDown, true);
     document.addEventListener('pointerup', onPointerUp, true);
     document.addEventListener('pointercancel', onPointerUp, true);
+    document.addEventListener('touchstart', onTouchStart, { capture: true, passive: true });
+    document.addEventListener('touchend', onTouchEnd, { capture: true, passive: true });
+    document.addEventListener('touchcancel', onTouchEnd, { capture: true, passive: true });
     document.addEventListener('scroll', onViewportChange, true);
     window.addEventListener('resize', onViewportChange, { passive: true });
     listenersAttached = true;
@@ -1393,6 +1445,9 @@
     document.removeEventListener('pointerdown', onPointerDown, true);
     document.removeEventListener('pointerup', onPointerUp, true);
     document.removeEventListener('pointercancel', onPointerUp, true);
+    document.removeEventListener('touchstart', onTouchStart, true);
+    document.removeEventListener('touchend', onTouchEnd, true);
+    document.removeEventListener('touchcancel', onTouchEnd, true);
     document.removeEventListener('scroll', onViewportChange, true);
     window.removeEventListener('resize', onViewportChange);
     listenersAttached = false;

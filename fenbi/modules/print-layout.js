@@ -87,6 +87,7 @@
   let previewDebounce = 0;
   let previewRenderSeq = 0;
   let previewStatusEl = null;
+  let cleanHintTimer = 0;
   let busy = false;
   let printPending = false;
   let activePrintJob = null;
@@ -505,6 +506,8 @@
           </div>
         </div>
         <iframe class="ep-preview-frame" title="打印预览"></iframe>
+        <div class="ep-clean-hint" role="status" hidden></div>
+        <button type="button" class="ep-clean-exit" data-action="clean-exit">退出纯净预览</button>
       </div>`;
   }
 
@@ -541,6 +544,36 @@
     if (!previewStatusEl) return;
     previewStatusEl.textContent = message || '';
     previewStatusEl.classList.toggle('is-error', !!isError);
+  }
+
+  function isViaBrowser() {
+    return /Via\//i.test(navigator.userAgent || '');
+  }
+
+  function enterCleanPreview(message) {
+    if (!previewEl || !previewState) return false;
+    previewEl.classList.add('is-clean-export');
+    const hint = previewEl.querySelector('.ep-clean-hint');
+    if (hint) {
+      hint.textContent = message || '请使用浏览器菜单打印，或选择「保存页面为PDF」';
+      hint.hidden = false;
+      clearTimeout(cleanHintTimer);
+      cleanHintTimer = setTimeout(() => { hint.hidden = true; }, 7000);
+    }
+    setTimeout(() => {
+      try {
+        if (previewFrame && previewFrame.contentWindow) previewFrame.contentWindow.focus();
+      } catch (err) { /* 忽略内嵌预览聚焦失败 */ }
+    }, 80);
+    return true;
+  }
+
+  function exitCleanPreview() {
+    if (!previewEl) return;
+    previewEl.classList.remove('is-clean-export');
+    clearTimeout(cleanHintTimer);
+    const hint = previewEl.querySelector('.ep-clean-hint');
+    if (hint) hint.hidden = true;
   }
 
   function setOutputStatus(message, isError) {
@@ -756,6 +789,8 @@
     if (activePrintJob) cancelActivePrintJob();
     clearTimeout(previewDebounce);
     previewDebounce = 0;
+    clearTimeout(cleanHintTimer);
+    cleanHintTimer = 0;
     previewRenderSeq++;
     previewState = null;
     previewFrame = null;
@@ -813,10 +848,11 @@
     previewEl.querySelector('[data-action="preview-save"]').addEventListener('click', () => handlePreviewOutput('pdf'));
     previewEl.querySelector('[data-action="preview-apply"]').addEventListener('click', savePreviewAndClose);
     previewEl.querySelector('[data-action="preview-close"]').addEventListener('click', closePreview);
+    previewEl.querySelector('[data-action="clean-exit"]').addEventListener('click', exitCleanPreview);
     renderPreview();
   }
 
-  async function handlePreview() {
+  async function handlePreview(triggerOptions) {
     if (busy || printPending) return;
     if (!state.questionCount) {
       setStatus('请先进入行测做题或解析页', true);
@@ -838,6 +874,9 @@
     }
     const options = normalizeSettings(Object.assign({}, state.settings, { title }));
     buildPreviewUI(result, options);
+    if (triggerOptions && triggerOptions.cleanExport === true) {
+      enterCleanPreview('Via 浏览器请使用菜单中的「打印」或「保存页面为PDF」');
+    }
     setStatus('共 ' + result.questionCount + ' 题' +
       (result.materialCount ? '，' + result.materialCount + ' 份材料' : ''), false);
   }
@@ -890,6 +929,10 @@
     }
     previewState.options = normalizeSettings(Object.assign({}, previewState.options, { title }));
     previewState.title = title;
+    if (isViaBrowser()) {
+      enterCleanPreview('Via 浏览器请使用菜单中的「打印」或「保存页面为PDF」');
+      return;
+    }
     const job = reservePrintWindow(session);
     if (!job) return;
     let html;
@@ -913,6 +956,10 @@
       setStatus('请填写试卷标题', true);
       focusTitleInput();
       return;
+    }
+    if (isViaBrowser()) {
+      setStatus('Via 浏览器不支持弹窗打印，正在切换到纯净预览…', false);
+      return handlePreview({ cleanExport: true });
     }
     const session = sessionId;
     const job = reservePrintWindow(session);

@@ -29,6 +29,31 @@
 
 .ed-tip[hidden] { display: none !important; }
 
+.ed-lookup-chip {
+  position: fixed;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 64px;
+  min-height: 40px;
+  padding: 8px 16px;
+  border: 1px solid rgba(0, 163, 108, .28);
+  border-radius: 20px;
+  background: #fff;
+  color: #008f61;
+  font: 600 13px/1 system-ui, "PingFang SC", "Microsoft YaHei", sans-serif;
+  box-shadow: 0 6px 20px rgba(15, 23, 42, .18);
+  cursor: pointer;
+  pointer-events: auto;
+  -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
+  user-select: none;
+}
+.ed-lookup-chip:hover { border-color: #00b578; background: #f4fbf8; }
+.ed-lookup-chip:active { background: #e5f6ef; }
+.ed-lookup-chip:focus-visible { outline: 2px solid #00b578; outline-offset: 2px; }
+.ed-lookup-chip[hidden] { display: none !important; }
+
 .ed-tip-head {
   flex: none;
   display: flex;

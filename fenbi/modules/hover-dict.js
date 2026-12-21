@@ -12,6 +12,7 @@
   const CACHE_TTL = 30 * 24 * 60 * 60 * 1000;
   const CACHE_MAX = 500;
   const SELECTION_DELAY = 260;
+  const TOUCH_SELECTION_DELAY = 500;
   const SELECTION_MAX = 24;
   const SELECTION_RE = /^[\u3400-\u9fff]+$/;
   const EDGE_PUNCT_RE = /^[\s，。；：！？、,.!?;:'"“”‘’（）()《》〈〉【】\[\]{}—…·]+|[\s，。；：！？、,.!?;:'"“”‘’（）()《》〈〉【】\[\]{}—…·]+$/g;
@@ -22,6 +23,10 @@
   let shadow = null;
   let styleEl = null;
   let tipEl = null;
+  let chipEl = null;
+  let chipHit = null;
+  let lastPointerType = '';
+  let touchLookupMode = false;
   let pageHost = null;
   let pageShadow = null;
   let pageStyleEl = null;
@@ -140,6 +145,21 @@
     const word = normalizeSelectedText(selection.toString());
     if (!word) return null;
     return { word, range: range.cloneRange() };
+  }
+
+  function usesTouchLookup() {
+    if (lastPointerType) return touchLookupMode;
+    try {
+      return !!(window.matchMedia && window.matchMedia('(pointer: coarse)').matches);
+    } catch (err) {
+      return false;
+    }
+  }
+
+  function setInputMode(pointerType) {
+    if (pointerType !== 'mouse' && pointerType !== 'touch' && pointerType !== 'pen') return;
+    lastPointerType = pointerType;
+    touchLookupMode = pointerType === 'touch' || pointerType === 'pen';
   }
 
   /* ================= 在线查词 ================= */
@@ -981,6 +1001,19 @@
     tipEl.addEventListener('click', onTipClick);
     shadow.appendChild(tipEl);
 
+    chipEl = document.createElement('button');
+    chipEl.className = 'ed-lookup-chip';
+    chipEl.type = 'button';
+    chipEl.hidden = true;
+    chipEl.textContent = '查词';
+    chipEl.setAttribute('aria-label', '查询所选词语');
+    chipEl.addEventListener('pointerdown', (event) => {
+      holdSelectionUntil = Date.now() + 1500;
+      event.stopPropagation();
+    });
+    chipEl.addEventListener('click', onChipClick);
+    shadow.appendChild(chipEl);
+
     document.documentElement.appendChild(host);
     attachKeyHandler();
   }
@@ -1002,7 +1035,7 @@
       event.preventDefault();
       event.stopPropagation();
       return;
-    } else if (tipEl && !tipEl.hidden) {
+    } else if ((tipEl && !tipEl.hidden) || (chipEl && !chipEl.hidden)) {
       event.preventDefault();
       event.stopPropagation();
       hideTip();
@@ -1099,24 +1132,32 @@
     refreshTipState();
   }
 
-  function positionTip(range) {
-    if (!tipEl || tipEl.hidden) return;
+  function selectionClientRect(range) {
     let rect = null;
     try {
       const rects = range.getClientRects();
       const last = rects && rects.length ? rects[rects.length - 1] : range.getBoundingClientRect();
       if (last && (last.width || last.height)) rect = last;
     } catch (err) { rect = null; }
+    return rect;
+  }
 
-    const width = tipEl.offsetWidth;
-    const height = tipEl.offsetHeight;
+  function positionFloatingElement(el, range, preferCentered) {
+    if (!el || el.hidden) return;
+    const rect = selectionClientRect(range);
+    const width = el.offsetWidth;
+    const height = el.offsetHeight;
     const viewportWidth = window.innerWidth;
     const viewportHeight = window.innerHeight;
     const gap = 10;
     let left;
     let top;
     if (rect) {
-      if (viewportWidth <= 600) {
+      if (preferCentered) {
+        left = rect.left + (rect.width - width) / 2;
+        top = rect.bottom + gap;
+        if (top + height > viewportHeight - 8) top = rect.top - height - gap;
+      } else if (viewportWidth <= 600) {
         left = (viewportWidth - width) / 2;
         top = rect.bottom + gap;
         if (top + height > viewportHeight - 8) top = rect.top - height - gap;
@@ -1131,8 +1172,30 @@
       left = (viewportWidth - width) / 2;
       top = (viewportHeight - height) / 2;
     }
-    tipEl.style.left = Math.round(clamp(left, 8, Math.max(8, viewportWidth - width - 8))) + 'px';
-    tipEl.style.top = Math.round(clamp(top, 8, Math.max(8, viewportHeight - height - 8))) + 'px';
+    el.style.left = Math.round(clamp(left, 8, Math.max(8, viewportWidth - width - 8))) + 'px';
+    el.style.top = Math.round(clamp(top, 8, Math.max(8, viewportHeight - height - 8))) + 'px';
+  }
+
+  function positionTip(range) {
+    positionFloatingElement(tipEl, range, false);
+  }
+
+  function hideLookupChip() {
+    chipHit = null;
+    if (chipEl) chipEl.hidden = true;
+  }
+
+  function showLookupChip(hit) {
+    if (!hit || !hit.word) {
+      hideLookupChip();
+      return;
+    }
+    if (tipEl && !tipEl.hidden) hideTip();
+    ensureHost();
+    chipHit = { word: hit.word, range: hit.range };
+    chipEl.hidden = false;
+    chipEl.setAttribute('aria-label', '查询「' + hit.word + '」');
+    positionFloatingElement(chipEl, hit.range, true);
   }
 
   function showTip(word, data, range) {
@@ -1150,6 +1213,7 @@
 
   function hideTip() {
     clearSelectionTimer();
+    hideLookupChip();
     querySeq++;
     currentWord = '';
     currentData = null;
@@ -1166,13 +1230,18 @@
     clearTimeout(selectionTimer);
     selectionTimer = setTimeout(() => {
       selectionTimer = 0;
-      if (!enabled) return;
+      if (!enabled || pageOpen) return;
       if (Date.now() < holdSelectionUntil) return;
       const hit = selectedTextRange();
       if (!hit) {
         hideTip();
         return;
       }
+      if (usesTouchLookup()) {
+        showLookupChip(hit);
+        return;
+      }
+      hideLookupChip();
       if (currentWord === hit.word && tipEl && !tipEl.hidden) {
         currentRange = hit.range;
         positionTip(hit.range);
@@ -1216,6 +1285,11 @@
     if (!enabled || pageOpen) return;
     if (pointerDownForSelection) return;
     if (Date.now() < holdSelectionUntil) return;
+    if (usesTouchLookup()) {
+      hideLookupChip();
+      scheduleSelectionLookup(TOUCH_SELECTION_DELAY);
+      return;
+    }
     scheduleSelectionLookup(SELECTION_DELAY);
   }
 
@@ -1224,10 +1298,11 @@
     const path = event.composedPath ? event.composedPath() : [];
     if (host && path.indexOf(host) >= 0) return;
     if (Date.now() < holdSelectionUntil) return;
-    scheduleSelectionLookup(0);
+    scheduleSelectionLookup(usesTouchLookup() ? TOUCH_SELECTION_DELAY : 0);
   }
 
   function onPointerDown(event) {
+    setInputMode(event.pointerType);
     const path = event.composedPath ? event.composedPath() : [];
     if (host && path.indexOf(host) >= 0) {
       holdSelectionUntil = Date.now() + 1500;
@@ -1237,7 +1312,7 @@
     holdSelectionUntil = 0;
     if (event.pointerType !== 'mouse' || event.button === 0) pointerDownForSelection = true;
     clearSelectionTimer();
-    if (tipEl && !tipEl.hidden) hideTip();
+    if ((tipEl && !tipEl.hidden) || (chipEl && !chipEl.hidden)) hideTip();
   }
 
   function onPointerUp(event) {
@@ -1247,6 +1322,15 @@
 
   function onViewportChange() {
     if (tipEl && !tipEl.hidden && currentRange) positionTip(currentRange);
+    if (chipEl && !chipEl.hidden && chipHit) positionFloatingElement(chipEl, chipHit.range, true);
+  }
+
+  function onChipClick(event) {
+    event.preventDefault();
+    event.stopPropagation();
+    const hit = selectedTextRange() || chipHit;
+    hideLookupChip();
+    if (hit) activateSelection(hit);
   }
 
   function onTipClick(event) {

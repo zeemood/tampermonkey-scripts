@@ -1035,10 +1035,16 @@
       event.preventDefault();
       event.stopPropagation();
       return;
-    } else if ((tipEl && !tipEl.hidden) || (chipEl && !chipEl.hidden)) {
-      event.preventDefault();
-      event.stopPropagation();
-      hideTip();
+    } else {
+      const floatingOpen = (tipEl && !tipEl.hidden) || (chipEl && !chipEl.hidden);
+      if (floatingOpen || selectionTimer) {
+        if (floatingOpen) {
+          event.preventDefault();
+          event.stopPropagation();
+        }
+        holdSelectionUntil = Date.now() + 1500;
+        hideTip();
+      }
     }
   }
 

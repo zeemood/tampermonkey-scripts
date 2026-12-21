@@ -210,3 +210,21 @@ test('outside taps, oversize selections and disabling leave no chip or request',
     env.dom.window.close();
   }
 });
+
+test('Escape dismisses the touch chip and keeps it dismissed after keyup', async () => {
+  const env = setup();
+  try {
+    env.gesture('touch', 0, 2);
+    await wait(560);
+    assert.equal(env.chip().hidden, false);
+    const escape = { key: 'Escape', bubbles: true, cancelable: true };
+    env.document.dispatchEvent(new env.window.KeyboardEvent('keydown', escape));
+    env.document.dispatchEvent(new env.window.KeyboardEvent('keyup', escape));
+    assert.equal(env.chip().hidden, true, 'Escape hides the chip');
+    await wait(600);
+    assert.equal(env.chip().hidden, true, 'keyup must not bring the dismissed chip back');
+    assert.equal(env.requests.length, 0, 'dismissing the chip must not query');
+  } finally {
+    env.dom.window.close();
+  }
+});

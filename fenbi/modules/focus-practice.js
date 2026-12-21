@@ -88,6 +88,14 @@
     return '';
   }
 
+  function isExercisePage() {
+    return /^\/ti\/exam\/exercise(?:\/|$)/.test(location.pathname);
+  }
+
+  function isSolutionPage() {
+    return /^\/ti\/exam\/solution(?:\/|$)/.test(location.pathname);
+  }
+
   function questionRoots() {
     let roots = Array.from(document.querySelectorAll('app-ti')).filter((node) => !node.closest('app-ti app-ti'));
     if (!roots.length) {
@@ -377,6 +385,14 @@
         if (Array.isArray(active.picked[index])) return active.picked[index].slice();
         return selectedIndexes(q, index);
       });
+      const review = isSolutionPage() && active.review ? {
+        on: !!active.review.on,
+        entries: active.questions.map((q, index) => {
+          const entry = active.review.entries[index] || {};
+          const picks = normalizeReviewPicks(q, entry.picks);
+          return { picks, judged: !!entry.judged && picks.length > 0 };
+        }),
+      } : null;
       localStorage.setItem(sessionKey(), JSON.stringify({
         v: 1,
         updatedAt: Date.now(),
@@ -387,12 +403,63 @@
         boardOpen: !!active.boardOpen,
         draftOpen: !!active.draftOpen,
         collapsedMaterials: Array.from(active.collapsedMaterials || []),
+        ...(review ? { review } : {}),
       }));
     } catch (err) { /* 本地存储不可用时，仅保留当前页面内的进度 */ }
   }
 
+  function normalizeReviewPicks(q, list) {
+    if (!q || !q.options || !Array.isArray(list)) return [];
+    return Array.from(new Set(list.filter((value) => (
+      Number.isInteger(value) && value >= 0 && value < q.options.length
+    )))).sort((a, b) => a - b);
+  }
+
+  function emptyReviewEntry() {
+    return { picks: [], judged: false };
+  }
+
+  function reviewActive() {
+    return !!(active && active.review && active.review.on && isSolutionPage());
+  }
+
+  // 复盘只在视图层遮住官方判分；原题对象、原页选项与官方结果都不改动。
+  function viewQuestion(raw, index) {
+    if (!raw) return raw;
+    if (!reviewActive()) return raw;
+    const entry = (active.review.entries && active.review.entries[index]) || emptyReviewEntry();
+    const picks = normalizeReviewPicks(raw, entry.picks);
+    const judged = !!entry.judged && picks.length > 0;
+    const view = Object.assign({}, raw, {
+      __review: true,
+      __reviewJudged: judged,
+      __reviewPicks: picks,
+      your: lettersOf(raw, picks),
+    });
+    if (!judged) {
+      view.answer = '';
+      view.analysis = '';
+      view.wrong = false;
+      view.options = (raw.options || []).map((option) => (
+        Object.assign({}, option, { correct: false, wrong: false })
+      ));
+      return view;
+    }
+    const answerLetters = clean(raw.answer).toUpperCase().replace(/[^A-Z]/g, '');
+    view.options = (raw.options || []).map((option, optionIndex) => {
+      const key = String(option.key || String.fromCharCode(65 + optionIndex)).toUpperCase();
+      const correct = answerLetters ? answerLetters.indexOf(key) >= 0 : !!option.correct;
+      return Object.assign({}, option, {
+        correct,
+        wrong: picks.indexOf(optionIndex) >= 0 && !correct,
+      });
+    });
+    return view;
+  }
+
   function selectedIndexes(q, index) {
     if (!q) return [];
+    if (q.__review) return normalizeReviewPicks(q, q.__reviewPicks);
     const letters = clean(q.your).toUpperCase().replace(/[^A-Z]/g, '');
     if (letters) {
       const indexes = [];
@@ -418,6 +485,13 @@
     const picked = selectedIndexes(q, index);
     const your = clean(q.your).toUpperCase().replace(/[^A-Z]/g, '');
     const answer = clean(q.answer).toUpperCase().replace(/[^A-Z]/g, '');
+    if (q.__review) {
+      if (!q.__reviewJudged) return 'todo';
+      const mine = (your || lettersOf(q, picked).toUpperCase()).split('').sort().join('');
+      const expected = answer.split('').sort().join('');
+      if (expected) return mine === expected ? 'ok' : 'bad';
+      return 'done';
+    }
     if (picked.length || your) {
       if (answer) return (your || lettersOf(q, picked).toUpperCase()) === answer ? 'ok' : 'bad';
       return 'done';
@@ -428,7 +502,9 @@
 
   function answeredCount() {
     if (!active) return 0;
-    return active.questions.filter((q, index) => answerStatus(q, index) !== 'todo').length;
+    return active.questions.filter((q, index) => (
+      answerStatus(viewQuestion(q, index), index) !== 'todo'
+    )).length;
   }
 
   function nativeTimerText() {
@@ -1125,6 +1201,28 @@
     if (!active || !active.ready) return;
     const q = active.questions[qi];
     if (!q || !q.options[oi]) return;
+    if (reviewActive()) {
+      if (!active.review.entries[qi]) active.review.entries[qi] = emptyReviewEntry();
+      const entry = active.review.entries[qi];
+      if (entry.judged) {
+        notice('本题已判分，可点「重新开始」重做整套题');
+        return;
+      }
+      const picks = normalizeReviewPicks(q, entry.picks);
+      if (q.multiple) {
+        const at = picks.indexOf(oi);
+        if (at >= 0) picks.splice(at, 1);
+        else picks.push(oi);
+        entry.picks = normalizeReviewPicks(q, picks);
+        entry.judged = false;
+      } else {
+        entry.picks = [oi];
+        entry.judged = true;
+      }
+      saveSession();
+      refreshQuestionState(qi);
+      return;
+    }
     if (clean(q.answer)) {
       notice('本题已有判分结果，不能修改答案');
       return;
@@ -1157,6 +1255,88 @@
     saveSession();
     refreshQuestionState(qi);
     readBack(qi, 0);
+  }
+
+  function submitReviewQuestion(qi) {
+    if (!active || !active.ready || !reviewActive()) return;
+    const q = active.questions[qi];
+    const entry = active.review.entries[qi];
+    if (!q || !q.multiple || !entry || entry.judged) return;
+    const picks = normalizeReviewPicks(q, entry.picks);
+    if (!picks.length) {
+      notice('请先选择答案，再提交本题');
+      return;
+    }
+    entry.picks = picks;
+    entry.judged = true;
+    saveSession();
+    refreshQuestionState(qi);
+  }
+
+  function toggleReview() {
+    if (!active || !active.ready || !isSolutionPage()) return;
+    if (!active.review) {
+      active.review = { on: false, entries: active.questions.map(emptyReviewEntry) };
+    }
+    active.review.on = !active.review.on;
+    saveSession();
+    render();
+    notice(active.review.on
+      ? '已开启复盘重做：已遮住判分结果，作答后逐题显示'
+      : '已退出复盘，恢复原页判分结果');
+  }
+
+  function resetReview() {
+    if (!active || !active.ready || !reviewActive()) return;
+    active.review.entries = active.questions.map(emptyReviewEntry);
+    saveSession();
+    render();
+    notice('已清空复盘作答，重新开始');
+  }
+
+  function findNativeSubmit() {
+    const nodes = document.querySelectorAll('button, a, [role="button"], input[type="button"], input[type="submit"]');
+    for (let i = 0; i < nodes.length; i++) {
+      const el = nodes[i];
+      if (!el.isConnected || el.disabled || el.getAttribute('aria-disabled') === 'true') continue;
+      if (el.closest('#' + HOST_ID)) continue;
+      const text = el.tagName === 'INPUT' ? el.value : (el.innerText || el.textContent || '');
+      if (!/^(交卷|提交试卷|确认交卷)$/.test(clean(text))) continue;
+      const style = window.getComputedStyle(el);
+      if (style.display === 'none' || style.visibility === 'hidden' || style.pointerEvents === 'none') continue;
+      const rect = el.getBoundingClientRect();
+      if (rect.width <= 0 || rect.height <= 0) continue;
+      return el;
+    }
+    return null;
+  }
+
+  function submitExercise() {
+    if (!active || !active.ready || !isExercisePage()) return;
+    const total = active.questions.length;
+    const answered = answeredCount();
+    if (answered < total && !window.confirm('还有 ' + (total - answered) + ' 题未作答，确定交卷？')) return;
+    const target = findNativeSubmit();
+    if (!target) {
+      notice('未找到原页交卷按钮，请退出专注模式后交卷');
+      return;
+    }
+    close();
+    // 关闭遮罩后点击粉笔原生交卷，让原页负责确认弹窗与提交。
+    setTimeout(() => {
+      if (isOpen()) return;
+      const native = findNativeSubmit() || target;
+      if (native && native.isConnected && !native.disabled) {
+        native.click();
+        return;
+      }
+      if (!isSolutionPage()) {
+        open();
+        setTimeout(() => {
+          if (active) notice('未找到原页交卷按钮，请退出专注模式后交卷');
+        }, 350);
+      }
+    }, 100);
   }
 
   function readBack(qi, tries) {
@@ -1312,7 +1492,8 @@
     if (!active || !active.ready || !active.questions.length) return;
     for (let step = 1; step <= active.questions.length; step++) {
       const index = (active.idx + step) % active.questions.length;
-      if (answerStatus(active.questions[index], index) === 'todo') {
+      const q = viewQuestion(active.questions[index], index);
+      if (answerStatus(q, index) === 'todo') {
         if (index === active.idx) return;
         gotoQuestion(index);
         return;
@@ -1327,6 +1508,19 @@
 
   function renderResult(q, index) {
     const picks = selectedIndexes(q, index);
+    if (q.__review && !q.__reviewJudged) {
+      if (!q.multiple) return '';
+      const readyToSubmit = picks.length > 0;
+      return (
+        '<div class="efp-review-commit">' +
+          '<button type="button" class="efp-review-submit" data-efp-act="review-submit"' +
+            (readyToSubmit ? '' : ' disabled') + '>提交本题</button>' +
+          '<span>' + (readyToSubmit
+            ? '多选题：确认所选答案后提交判分'
+            : '多选题：选好答案后点击提交判分') + '</span>' +
+        '</div>'
+      );
+    }
     const yourKeys = clean(q.your).replace(/[^A-Za-z]/g, '').toUpperCase() || lettersOf(q, picks);
     const answerKeys = clean(q.answer).replace(/[^A-Za-z]/g, '').toUpperCase();
     if (!answerKeys && !yourKeys && !q.analysis && !q.wrong) return '';
@@ -1369,8 +1563,9 @@
   // 作答或回读判分结果时只改受影响的选项、结果区、浮动选项和答题卡行，题面与草稿画布保持原样。
   function refreshQuestionState(qi) {
     if (!active) return;
-    const q = active.questions[qi];
-    if (!q) return;
+    const raw = active.questions[qi];
+    if (!raw) return;
+    const q = viewQuestion(raw, qi);
     const picks = selectedIndexes(q, qi);
     const root = active.root;
     if (qi === active.idx) {
@@ -1408,7 +1603,8 @@
 
   function renderLetterBox() {
     if (!active || !active.ready || active.boardOpen) return '';
-    const q = active.questions[active.idx];
+    const raw = active.questions[active.idx];
+    const q = viewQuestion(raw, active.idx);
     if (!q || !q.options.length) return '';
     const picks = selectedIndexes(q, active.idx);
     const keys = q.options.map((option, optionIndex) => {
@@ -1486,8 +1682,9 @@
   }
 
   function renderQuestion() {
-    const q = active.questions[active.idx];
-    if (!q) return '<div class="efp-empty">没有可显示的题目。</div>';
+    const raw = active.questions[active.idx];
+    if (!raw) return '<div class="efp-empty">没有可显示的题目。</div>';
+    const q = viewQuestion(raw, active.idx);
     const picks = selectedIndexes(q, active.idx);
     const materialKey = materialDraftKey(q);
     const materialCollapsed = !!materialKey && active.collapsedMaterials.has(materialKey);
@@ -1516,7 +1713,7 @@
           '<div class="efp-qhead">' +
             '<span class="efp-num">' + esc(q.num) + '</span>' +
             (q.multiple ? '<span class="efp-badge">多选题</span>' : '') +
-            renderOfficialActions(q) +
+            renderOfficialActions(raw) +
           '</div>' +
           '<div class="efp-stem efp-rich">' + renderRich(q.stem, '（题干加载失败）') + '</div>' +
           options +
@@ -2005,7 +2202,8 @@
   }
 
   function renderBoard() {
-    const rows = active.questions.map((q, index) => {
+    const rows = active.questions.map((raw, index) => {
+      const q = viewQuestion(raw, index);
       const picks = selectedIndexes(q, index);
       const status = answerStatus(q, index);
       const bubbles = q.options.map((option, optionIndex) => {
@@ -2079,7 +2277,9 @@
       '<header class="efp-top">' +
         '<div class="efp-brand">' +
           '<span class="efp-mark" aria-hidden="true">专</span>' +
-          '<div><strong>专注模式</strong><small>' + esc(pageLabel() || 'FoxBili') + '</small></div>' +
+          '<div><strong>专注模式</strong><small>' +
+            esc((pageLabel() || 'FoxBili') + (reviewActive() ? ' · 复盘重做' : '')) +
+          '</small></div>' +
         '</div>' +
         (ready
           ? '<span class="efp-timer' + (paused ? ' paused' : '') + '" data-efp-timer ' +
@@ -2103,6 +2303,20 @@
                 'data-efp-act="board" aria-pressed="' + !!active.boardOpen + '" title="打开或收起答题卡">答题卡</button>' +
               '<button type="button" class="efp-top-mode efp-top-draft' + (active.draftOpen ? ' on' : '') + '" ' +
                 'data-efp-act="draft" aria-pressed="' + !!active.draftOpen + '" title="打开或收起满屏草稿纸">草稿纸</button>'
+            : '') +
+          (ready && isSolutionPage()
+            ? '<button type="button" class="efp-top-mode efp-top-review' + (reviewActive() ? ' on' : '') + '" ' +
+                'data-efp-act="review-toggle" aria-pressed="' + reviewActive() + '" ' +
+                'title="' + (reviewActive() ? '退出复盘，恢复原页判分结果' : '遮住判分结果，重新做一遍这套题') + '">' +
+                (reviewActive() ? '退出复盘' : '复盘重做') + '</button>' +
+              (reviewActive()
+                ? '<button type="button" class="efp-top-reset" data-efp-act="review-reset" ' +
+                    'title="清空本次复盘作答，重新开始">重新开始</button>'
+                : '')
+            : '') +
+          (ready && isExercisePage()
+            ? '<button type="button" class="efp-top-submit" data-efp-act="submit-paper" ' +
+                'title="结束后交给粉笔原页确认交卷">交卷</button>'
             : '') +
           '<button type="button" class="efp-exit" data-efp-act="close">退出</button>' +
         '</div>' +
@@ -2408,7 +2622,8 @@
       '<div class="efp-flow" data-efp-flow>' + renderBody() + '</div>';
     active.root.innerHTML = (
       '<div class="efp-app' + (active.draftOpen ? ' draft-open' : '') +
-        (active.boardOpen ? ' board-open' : '') + (active.draftErasing ? ' erasing' : '') + '">' +
+        (active.boardOpen ? ' board-open' : '') + (active.draftErasing ? ' erasing' : '') +
+        (reviewActive() ? ' review-on' : '') + '">' +
         renderTop() +
         (active.status === 'ready'
           ? '<div class="efp-stage">' +
@@ -2458,6 +2673,7 @@
     active.picked = {};
     active.boardOpen = true;
     active.draftOpen = true;
+    active.review = { on: false, entries: questions.map(emptyReviewEntry) };
     const saved = readSession(questions);
     if (saved) {
       active.idx = Number.isInteger(saved.idx) && saved.idx >= 0 && saved.idx < questions.length ? saved.idx : 0;
@@ -2474,6 +2690,19 @@
           Number.isInteger(value) && value >= 0 && value < questions[index].options.length
         ));
       });
+      if (isSolutionPage() && saved.review && typeof saved.review === 'object') {
+        active.review.on = !!saved.review.on;
+        if (Array.isArray(saved.review.entries)) {
+          saved.review.entries.forEach((entry, index) => {
+            if (!entry || !questions[index]) return;
+            const picks = normalizeReviewPicks(questions[index], entry.picks);
+            active.review.entries[index] = {
+              picks,
+              judged: !!entry.judged && picks.length > 0,
+            };
+          });
+        }
+      }
     }
     render();
     updateElapsed();
@@ -2601,6 +2830,10 @@
     else if (name === 'close') close();
     else if (name === 'retry') beginScan();
     else if (name === 'next-unanswered') nextUnanswered();
+    else if (name === 'review-submit') submitReviewQuestion(active.idx);
+    else if (name === 'review-toggle') toggleReview();
+    else if (name === 'review-reset') resetReview();
+    else if (name === 'submit-paper') submitExercise();
   }
 
   function onGlobalKeyDown(event) {
@@ -2691,6 +2924,7 @@
       picked: {},
       boardOpen: true,
       draftOpen: true,
+      review: { on: false, entries: [] },
       collapsedMaterials: new Set(),
       jumpError: '',
       notice: '',

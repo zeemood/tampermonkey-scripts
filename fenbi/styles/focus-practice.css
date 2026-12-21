@@ -151,6 +151,16 @@
   background: #e9f3ff;
   box-shadow: inset 0 0 0 1px rgba(59, 130, 246, .12);
 }
+.efp-top-actions .efp-top-review.on {
+  color: #5b3db0;
+  border-color: #bfaef2;
+  background: #f3efff;
+  box-shadow: inset 0 0 0 1px rgba(109, 40, 217, .10);
+}
+.efp-top-actions .efp-top-reset { color: #9a5b12; border-color: #f1dab8; background: #fffaf1; }
+.efp-top-actions .efp-top-reset:hover:not(:disabled) { color: #7c4308; border-color: #e7c18b; background: #fff5e3; }
+.efp-top-actions .efp-top-submit { color: #fff; border-color: var(--efp-blue); background: var(--efp-blue); }
+.efp-top-actions .efp-top-submit:hover:not(:disabled) { color: #fff; border-color: var(--efp-blue-dark); background: var(--efp-blue-dark); }
 .efp-top-actions .efp-exit { color: #b04a43; border-color: #f1d6d2; background: #fff9f8; }
 .efp-top-actions .efp-exit:hover { color: #9f1d17; border-color: #e8aaa3; background: #fff1ef; }
 
@@ -415,6 +425,22 @@
 .efp-result { margin-top: 20px; padding-top: 16px; border-top: 1px dashed #dfe6ef; }
 .efp-result-slot:empty { display: none; }
 .efp-result-head { display: flex; flex-wrap: wrap; align-items: center; gap: 9px 16px; }
+.efp-review-commit { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 12px; }
+.efp-review-submit {
+  height: 36px;
+  padding: 0 19px;
+  border: 1px solid var(--efp-blue);
+  border-radius: 10px;
+  background: var(--efp-blue);
+  color: #fff;
+  font-size: 14px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background .15s ease, border-color .15s ease, box-shadow .15s ease;
+}
+.efp-review-submit:hover:not(:disabled) { border-color: var(--efp-blue-dark); background: var(--efp-blue-dark); box-shadow: 0 4px 12px rgba(37, 99, 235, .18); }
+.efp-review-submit:disabled { opacity: .42; cursor: not-allowed; }
+.efp-review-commit span { color: #6b7c93; font-size: 13.5px; }
 .efp-status { display: inline-flex; align-items: center; height: 27px; padding: 0 10px; border-radius: 999px; font-size: 13px; font-weight: 700; background: #eef2f7; color: #4f6078; }
 .efp-status.ok { background: #e8f8ef; color: #167a3d; }
 .efp-status.bad { background: #fff0ef; color: #bb3b34; }
@@ -891,10 +917,15 @@
 .efp-empty { padding: 36px 20px; color: #7a8aa0; text-align: center; }
 
 /* ── 10 平板与窄屏适配 ───────────────────────────────────────── */
-@media (max-width: 1180px) {
-  /* 草稿开启时优先把顶栏空间让给书写工具；收起草稿后原顶栏布局不变。 */
+@media (max-width: 1280px) {
+  /* 草稿开启时优先把顶栏空间让给书写工具（复盘态还多出重置按钮）；收起草稿后原顶栏布局不变。 */
   .efp-app.draft-open .efp-brand { display: none; }
   .efp-draft-tools { gap: 4px; padding: 2px 4px; }
+}
+@media (max-width: 1260px) {
+  /* 复盘又开草稿时操作更多：把画笔工具单独放第二排，按钮不挤、不折字。 */
+  .efp-app.review-on.draft-open .efp-top { flex-wrap: wrap; row-gap: 6px; }
+  .efp-app.review-on.draft-open .efp-draft-tools { order: 5; flex: 1 1 100%; justify-content: center; }
 }
 @media (max-width: 1100px) {
   .efp-top { gap: 10px; padding: 8px 12px; }

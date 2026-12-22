@@ -10,16 +10,26 @@
   root.__FoxBiliAssistantModules.examScoreTools = api;
   // Tampermonkey 会先求值 @require，再执行主脚本。把不依赖主脚本的源头钩子
   // 放在这里自启动，避免官方报告的首个请求早于主脚本初始化。
+  const earlyDebug = {
+    phase: 'require', t: typeof performance !== 'undefined' && performance.now ? Math.round(performance.now()) : -1,
+    unsafe: typeof unsafeWindow, windowType: typeof window, gm: typeof GM_getValue,
+  };
   try {
     const pageWindow = typeof unsafeWindow !== 'undefined' ? unsafeWindow : null;
+    earlyDebug.page = !!pageWindow;
     if (pageWindow && typeof pageWindow.XMLHttpRequest === 'function') {
       let enabled = true;
       try {
         if (typeof GM_getValue === 'function') enabled = GM_getValue('fa.feature.score-unlock', true);
       } catch (err) { /* 读取不到设置时默认开启，主脚本稍后会再次配置 */ }
-      api.installSourceUnlock(pageWindow, enabled);
+      earlyDebug.enabled = enabled;
+      earlyDebug.installed = api.installSourceUnlock(pageWindow, enabled);
     }
-  } catch (err) { /* 非 Tampermonkey 页面环境不需要自启动 */ }
+  } catch (err) { earlyDebug.error = String(err); }
+  try {
+    const target = typeof unsafeWindow !== 'undefined' ? unsafeWindow : root;
+    if (target.document && target.document.documentElement) target.document.documentElement.setAttribute('data-fa-early-debug', JSON.stringify(earlyDebug));
+  } catch (err) { /* 仅诊断 */ }
 })(typeof globalThis !== 'undefined' ? globalThis : this, function (root, core) {
   'use strict';
 

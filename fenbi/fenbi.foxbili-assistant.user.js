@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         FoxBili助手
 // @namespace    local.foxbili.assistant
-// @version      0.9.49
+// @version      0.9.50
 // @description  FoxBili助手：悬浮按钮、题目纯文本/图片复制与 AI 侧栏联动、隐藏解析视频、专注模式、划词查词（触屏选中后点按查词）、生词本、题目收藏、精简试卷打印、复盘报告、85+真实分解锁与会员模考报告入口
 // @updateURL    https://gh-proxy.org/https://raw.githubusercontent.com/zeemood/tampermonkey-scripts/main/fenbi/fenbi.foxbili-assistant.user.js
 // @downloadURL  https://gh-proxy.org/https://raw.githubusercontent.com/zeemood/tampermonkey-scripts/main/fenbi/fenbi.foxbili-assistant.user.js
@@ -10,7 +10,7 @@
 // @match        https://depot.fenbi.com/*
 // @run-at       document-start
 // @icon         https://www.fenbi.com/favicon.ico
-// @require      https://cdn.jsdelivr.net/gh/zeemood/tampermonkey-scripts@445b057/fenbi/modules/exam-score-tools.js
+// @require      https://cdn.jsdelivr.net/gh/zeemood/tampermonkey-scripts@6f7a872/fenbi/modules/exam-score-tools.js
 // @require      https://gh-proxy.org/https://github.com/zeemood/tampermonkey-scripts/blob/main/fenbi/vendor/snapdom.min.js
 // @require      https://gh-proxy.org/https://github.com/zeemood/tampermonkey-scripts/blob/main/fenbi/modules/ti-copier.js
 // @require      https://gh-proxy.org/https://github.com/zeemood/tampermonkey-scripts/blob/main/fenbi/modules/solution-video-hider.js
@@ -50,7 +50,7 @@
   'use strict';
 
   const HOST_ID = 'foxbili-assistant-host';
-  const VERSION = '0.9.49';
+  const VERSION = '0.9.50';
   const UPDATE_SCRIPT_URL = 'https://gh-proxy.org/https://raw.githubusercontent.com/zeemood/tampermonkey-scripts/main/fenbi/fenbi.foxbili-assistant.user.js';
   const LEGACY_BRAND = String.fromCharCode(101, 108, 105, 101, 110);
   const POS_KEY = 'fa-fab-position-v1';
@@ -271,11 +271,6 @@
       }
       if (!tools.installSourceUnlock(pageWindow, examScoreUnlockEnabled())) return false;
       examScoreSourceBootstrapped = true;
-      try {
-        pageWindow.sessionStorage.setItem('fa.score-main-debug', JSON.stringify({
-          t: Math.round(performance.now()), installed: tools.getSourceStats ? tools.getSourceStats().installed : null,
-        }));
-      } catch (err) { /* 仅诊断 */ }
       return true;
     } catch (err) {
       console.warn('[FoxBili助手] 真实分数接口拦截初始化失败', err);
@@ -290,9 +285,25 @@
     try { sessionStorage.removeItem(EXAM_SCORE_RECOVERY_KEY); } catch (err) { /* 忽略不可用的会话存储 */ }
   }
 
+  function clearExamScoreRefreshMarker() {
+    try {
+      const pageWindow = typeof unsafeWindow !== 'undefined' ? unsafeWindow : window;
+      const href = pageWindow.location && pageWindow.location.href;
+      if (typeof href !== 'string' || href.indexOf('_fa_score_refresh=') < 0) return;
+      const url = new URL(href);
+      if (!url.searchParams.has('_fa_score_refresh')) return;
+      url.searchParams.delete('_fa_score_refresh');
+      if (pageWindow.history && typeof pageWindow.history.replaceState === 'function') {
+        pageWindow.history.replaceState(pageWindow.history.state, '', url.toString());
+      }
+    } catch (err) { /* 清理失败只影响地址栏，不影响真实分数 */ }
+  }
+
   // Tampermonkey 需要先准备好 @require 才会执行脚本。若会员报告页的首个请求
-  // 恰好在接管前已经完成，重新加载一次，让下一次首屏请求从源头被接管。
+  // 恰好在接管前已经完成，用唯一查询参数重新加载；强制重新取文档，为依赖求值
+  // 留出时间，让下一次首屏请求一定先经过源头钩子。
   function recoverDepotScoreSource(attempt) {
+    clearExamScoreRefreshMarker();
     const tools = moduleApi('examScoreTools');
     if (!tools || typeof tools.isEnabled !== 'function' || !tools.isEnabled()) {
       clearExamScoreRecoveryGuard();
@@ -323,7 +334,7 @@
       sessionStorage.setItem(EXAM_SCORE_RECOVERY_KEY, String(tries + 1));
     } catch (err) { return; }
     console.warn('[FoxBili助手] 分数接口接管晚于首个报告请求，自动刷新以应用真实分数');
-    tools.reloadPage();
+    tools.reloadPage({ cacheBust: true });
   }
 
   function isHoverDictEnabled() {

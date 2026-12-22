@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         FoxBili助手
 // @namespace    local.foxbili.assistant
-// @version      0.9.42
+// @version      0.9.43
 // @description  FoxBili助手：悬浮按钮、题目纯文本/图片复制与 AI 侧栏联动、隐藏解析视频、专注模式、划词查词（触屏选中后点按查词）、生词本、题目收藏、精简试卷打印、复盘报告、85+真实分解锁与会员模考报告入口
 // @updateURL    https://gh-proxy.org/https://raw.githubusercontent.com/zeemood/tampermonkey-scripts/main/fenbi/fenbi.foxbili-assistant.user.js
 // @downloadURL  https://gh-proxy.org/https://raw.githubusercontent.com/zeemood/tampermonkey-scripts/main/fenbi/fenbi.foxbili-assistant.user.js
@@ -21,7 +21,7 @@
 // @require      https://gh-proxy.org/https://github.com/zeemood/tampermonkey-scripts/blob/main/fenbi/modules/print-layout.js?v=0.9.37
 // @require      https://gh-proxy.org/https://github.com/zeemood/tampermonkey-scripts/blob/main/fenbi/modules/focus-practice.js?v=0.9.37
 // @require      https://gh-proxy.org/https://github.com/zeemood/tampermonkey-scripts/blob/main/fenbi/modules/review-core.js?v=0.9.41
-// @require      https://gh-proxy.org/https://github.com/zeemood/tampermonkey-scripts/blob/main/fenbi/modules/review-report.js?v=0.9.42
+// @require      https://gh-proxy.org/https://github.com/zeemood/tampermonkey-scripts/blob/main/fenbi/modules/review-report.js?v=0.9.43
 // @require      https://gh-proxy.org/https://github.com/zeemood/tampermonkey-scripts/blob/main/fenbi/modules/exam-score-tools.js?v=0.9.42
 // @grant        GM_getValue
 // @grant        GM_setValue
@@ -50,7 +50,7 @@
   'use strict';
 
   const HOST_ID = 'foxbili-assistant-host';
-  const VERSION = '0.9.42';
+  const VERSION = '0.9.43';
   const UPDATE_SCRIPT_URL = 'https://gh-proxy.org/https://raw.githubusercontent.com/zeemood/tampermonkey-scripts/main/fenbi/fenbi.foxbili-assistant.user.js';
   const LEGACY_BRAND = String.fromCharCode(101, 108, 105, 101, 110);
   const POS_KEY = 'fa-fab-position-v1';

@@ -1343,7 +1343,8 @@
 
   function openReport(exerciseOrLocation) {
     if (!core) { throw new Error('复盘核心模块未加载'); }
-    const key = extractExerciseKey(exerciseOrLocation);
+    const current = doc().location;
+    const key = extractExerciseKey(exerciseOrLocation == null ? (current && current.href) || '' : exerciseOrLocation);
     state.open = true;
     state.view = 'report';
     state.exerciseKey = key;

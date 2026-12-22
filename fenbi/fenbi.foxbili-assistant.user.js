@@ -1,10 +1,10 @@
 // ==UserScript==
 // @name         FoxBili助手
 // @namespace    local.foxbili.assistant
-// @version      0.9.39
+// @version      0.9.40
 // @description  FoxBili助手：悬浮按钮、题目纯文本/图片复制与 AI 侧栏联动、隐藏解析视频、专注模式、划词查词（触屏选中后点按查词）、生词本、题目收藏与精简试卷打印
-// @updateURL    https://gh-proxy.org/https://raw.githubusercontent.com/zeemood/tampermonkey-scripts/main/fenbi/fenbi.foxbili-assistant.js
-// @downloadURL  https://gh-proxy.org/https://raw.githubusercontent.com/zeemood/tampermonkey-scripts/main/fenbi/fenbi.foxbili-assistant.js
+// @updateURL    https://gh-proxy.org/https://raw.githubusercontent.com/zeemood/tampermonkey-scripts/main/fenbi/fenbi.foxbili-assistant.user.js
+// @downloadURL  https://gh-proxy.org/https://raw.githubusercontent.com/zeemood/tampermonkey-scripts/main/fenbi/fenbi.foxbili-assistant.user.js
 // @match        https://spa.fenbi.com/*
 // @match        https://www.fenbi.com/spa/tiku/*
 // @run-at       document-idle
@@ -45,8 +45,8 @@
   'use strict';
 
   const HOST_ID = 'foxbili-assistant-host';
-  const VERSION = '0.9.39';
-  const UPDATE_SCRIPT_URL = 'https://gh-proxy.org/https://raw.githubusercontent.com/zeemood/tampermonkey-scripts/main/fenbi/fenbi.foxbili-assistant.js';
+  const VERSION = '0.9.40';
+  const UPDATE_SCRIPT_URL = 'https://gh-proxy.org/https://raw.githubusercontent.com/zeemood/tampermonkey-scripts/main/fenbi/fenbi.foxbili-assistant.user.js';
   const LEGACY_BRAND = String.fromCharCode(101, 108, 105, 101, 110);
   const POS_KEY = 'fa-fab-position-v1';
   const FAB_SIZE = 56;

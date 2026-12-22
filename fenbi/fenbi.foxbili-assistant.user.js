@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         FoxBili助手
 // @namespace    local.foxbili.assistant
-// @version      0.9.48
+// @version      0.9.49
 // @description  FoxBili助手：悬浮按钮、题目纯文本/图片复制与 AI 侧栏联动、隐藏解析视频、专注模式、划词查词（触屏选中后点按查词）、生词本、题目收藏、精简试卷打印、复盘报告、85+真实分解锁与会员模考报告入口
 // @updateURL    https://gh-proxy.org/https://raw.githubusercontent.com/zeemood/tampermonkey-scripts/main/fenbi/fenbi.foxbili-assistant.user.js
 // @downloadURL  https://gh-proxy.org/https://raw.githubusercontent.com/zeemood/tampermonkey-scripts/main/fenbi/fenbi.foxbili-assistant.user.js
@@ -10,7 +10,7 @@
 // @match        https://depot.fenbi.com/*
 // @run-at       document-start
 // @icon         https://www.fenbi.com/favicon.ico
-// @require      https://cdn.jsdelivr.net/gh/zeemood/tampermonkey-scripts@c0c683b/fenbi/modules/exam-score-tools.js
+// @require      https://cdn.jsdelivr.net/gh/zeemood/tampermonkey-scripts@445b057/fenbi/modules/exam-score-tools.js
 // @require      https://gh-proxy.org/https://github.com/zeemood/tampermonkey-scripts/blob/main/fenbi/vendor/snapdom.min.js
 // @require      https://gh-proxy.org/https://github.com/zeemood/tampermonkey-scripts/blob/main/fenbi/modules/ti-copier.js
 // @require      https://gh-proxy.org/https://github.com/zeemood/tampermonkey-scripts/blob/main/fenbi/modules/solution-video-hider.js
@@ -50,7 +50,7 @@
   'use strict';
 
   const HOST_ID = 'foxbili-assistant-host';
-  const VERSION = '0.9.48';
+  const VERSION = '0.9.49';
   const UPDATE_SCRIPT_URL = 'https://gh-proxy.org/https://raw.githubusercontent.com/zeemood/tampermonkey-scripts/main/fenbi/fenbi.foxbili-assistant.user.js';
   const LEGACY_BRAND = String.fromCharCode(101, 108, 105, 101, 110);
   const POS_KEY = 'fa-fab-position-v1';
@@ -271,12 +271,20 @@
       }
       if (!tools.installSourceUnlock(pageWindow, examScoreUnlockEnabled())) return false;
       examScoreSourceBootstrapped = true;
+      try {
+        pageWindow.sessionStorage.setItem('fa.score-main-debug', JSON.stringify({
+          t: Math.round(performance.now()), installed: tools.getSourceStats ? tools.getSourceStats().installed : null,
+        }));
+      } catch (err) { /* 仅诊断 */ }
       return true;
     } catch (err) {
       console.warn('[FoxBili助手] 真实分数接口拦截初始化失败', err);
       return false;
     }
   }
+
+  // 在其余 UI 初始化之前尽早接管分数接口。
+  bootstrapExamScoreSource();
 
   function clearExamScoreRecoveryGuard() {
     try { sessionStorage.removeItem(EXAM_SCORE_RECOVERY_KEY); } catch (err) { /* 忽略不可用的会话存储 */ }

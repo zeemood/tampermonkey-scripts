@@ -8,29 +8,15 @@
   if (typeof module === 'object' && module.exports) module.exports = api;
   root.__FoxBiliAssistantModules = root.__FoxBiliAssistantModules || {};
   root.__FoxBiliAssistantModules.examScoreTools = api;
-  // Tampermonkey 会先求值 @require，再执行主脚本。把不依赖主脚本的源头钩子
-  // 放在这里自启动，避免官方报告的首个请求早于主脚本初始化。
-  try {
-    const pageWindow = typeof unsafeWindow !== 'undefined' ? unsafeWindow : null;
-    if (pageWindow && typeof pageWindow.XMLHttpRequest === 'function') {
-      let enabled = true;
-      try {
-        if (typeof GM_getValue === 'function') enabled = GM_getValue('fa.feature.score-unlock', true);
-      } catch (err) { /* 读取不到设置时默认开启，主脚本稍后会再次配置 */ }
-      api.installSourceUnlock(pageWindow, enabled);
-    }
-  } catch (err) { /* 非 Tampermonkey 页面环境不需要自启动 */ }
 })(typeof globalThis !== 'undefined' ? globalThis : this, function (root, core) {
   'use strict';
 
-  const STORAGE_KEY = 'fa.feature.score-unlock';
-  const SPA_REPORT_RE = /\/combine\/exercise\/getReport(?:[?#]|$)/;
-  const DEPOT_SIMPLE_RE = /\/api\/xingce\/jams\/[^/?#]+\/member\/report\/simple(?:[?#]|$)/;
-  const DEPOT_RANK_RE = /\/api\/xingce\/jams\/member\/report\/positionrank(?:[?#]|$)/;
-  const options = { fetch: null, storage: null };
+  // SPA：只查询“会员模考报告”的入口，不改写官方报告。
+  // Depot：仅在用户点击按钮时重新请求官方 simple 接口并回填真实榜单分数。
+  const options = { fetch: null };
   const state = {
-    enabled: true, loading: false, error: null, key: null,
-    scoreInfo: null, memberUrl: null,
+    loading: false, error: null, key: null, memberUrl: null,
+    mockScore: { status: 'idle', matchedRows: 0, updatedCells: 0, error: null },
   };
   const listeners = new Set();
   const reportCache = new Map();
@@ -38,9 +24,8 @@
   const failedAt = new Map();
   let loadToken = 0;
   let timer = null;
-  let sourceCleanup = null;
-  let sourceWindow = null;
-  const sourceStats = { observed: 0, transformed: 0 };
+  let mockScoreTask = null;
+  let mockScoreToken = 0;
 
   function doc() { return root.document; }
 
@@ -52,27 +37,13 @@
     return null;
   }
 
-  function normalizeEnabled(value) {
-    return !(value === false || value === 'false' || value === 0 || value === '0');
-  }
-
-  function storageGet(key) {
-    if (options.storage) return options.storage.get(key);
-    const gm = gmFunction('GM_getValue');
-    if (gm) return gm(key, null);
-    try { return root.localStorage ? root.localStorage.getItem(key) : null; } catch (err) { return null; }
-  }
-
-  function storageSet(key, value) {
-    if (options.storage) return options.storage.set(key, value);
-    const gm = gmFunction('GM_setValue');
-    if (gm) return gm(key, value);
-    try { if (root.localStorage) root.localStorage.setItem(key, String(value)); } catch (err) { /* ignore */ }
+  function errorText(err) {
+    return err && err.message ? err.message : String(err);
   }
 
   function rawScore(value) {
-    const number = core.toFinite(value);
-    if (number === null) return '—';
+    const number = typeof value === 'number' ? value : (typeof value === 'string' && value.trim() ? Number(value) : NaN);
+    if (!Number.isFinite(number)) return '—';
     const fixed = number.toFixed(4);
     return fixed.includes('.') ? fixed.replace(/0+$/, '').replace(/\.$/, '') : fixed;
   }
@@ -101,23 +72,28 @@
         request({
           method: 'GET', url, timeout: 20000, headers: { Accept: 'application/json, text/plain, */*' },
           onload(response) {
+            if (response && response.status && (response.status < 200 || response.status >= 300)) {
+              reject(new Error(`接口返回 HTTP ${response.status}`));
+              return;
+            }
             try { resolve(JSON.parse(response.responseText)); } catch (err) { reject(new Error('接口返回的不是有效 JSON')); }
           },
-          onerror() { reject(new Error('读取本场报告失败，请检查网络与登录状态')); },
-          ontimeout() { reject(new Error('读取本场报告超时')); },
+          onerror() { reject(new Error('读取报告失败，请检查网络与登录状态')); },
+          ontimeout() { reject(new Error('读取报告超时')); },
         });
       } catch (err) { reject(err); }
     });
   }
 
-  function requestJson(url) {
+  function requestJson(url, init) {
+    const requestInit = Object.assign({ credentials: 'include' }, init || {});
     let promise;
     if (typeof options.fetch === 'function') {
-      promise = options.fetch(url, { credentials: 'include' });
+      promise = options.fetch(url, requestInit);
     } else if (gmFunction('GM_xmlhttpRequest')) {
       promise = gmRequest(url);
     } else if (typeof root.fetch === 'function') {
-      promise = root.fetch(url, { credentials: 'include', headers: { Accept: 'application/json' } });
+      promise = root.fetch(url, requestInit);
     } else {
       promise = Promise.reject(new Error('当前环境无法发起网络请求'));
     }
@@ -156,12 +132,11 @@
 
   function snapshot() {
     return {
-      enabled: state.enabled,
       loading: state.loading,
       error: state.error,
       key: state.key,
       memberUrl: state.memberUrl,
-      scoreInfo: state.scoreInfo ? Object.assign({}, state.scoreInfo) : null,
+      mockScore: Object.assign({}, state.mockScore),
     };
   }
 
@@ -180,10 +155,8 @@
   }
 
   function applyReport(report, key) {
-    const info = core.getScoreInfo(report);
     const member = core.getMemberReportInfo(report);
     state.key = key;
-    state.scoreInfo = info;
     state.memberUrl = member.available ? member.url : null;
     state.error = null;
     state.loading = false;
@@ -198,7 +171,6 @@
       state.loading = false;
       state.error = null;
       state.key = null;
-      state.scoreInfo = null;
       state.memberUrl = null;
       emit();
       return Promise.resolve(false);
@@ -211,10 +183,9 @@
     }).catch((err) => {
       if (token !== loadToken || currentKey() !== key) return false;
       state.loading = false;
-      state.error = err && err.message ? err.message : String(err);
+      state.error = errorText(err);
       if (state.key !== key) {
         state.key = null;
-        state.scoreInfo = null;
         state.memberUrl = null;
       }
       emit();
@@ -242,55 +213,18 @@
   function configure(opts) {
     opts = opts || {};
     if (Object.prototype.hasOwnProperty.call(opts, 'fetch')) options.fetch = typeof opts.fetch === 'function' ? opts.fetch : null;
-    if (Object.prototype.hasOwnProperty.call(opts, 'storage')) options.storage = opts.storage || null;
     stop();
     listeners.clear();
     reportCache.clear();
     pendingReports.clear();
     failedAt.clear();
-    state.enabled = normalizeEnabled(storageGet(STORAGE_KEY));
+    mockScoreToken += 1;
+    mockScoreTask = null;
+    state.loading = false;
     state.error = null;
     state.key = null;
-    state.scoreInfo = null;
     state.memberUrl = null;
-  }
-
-  function setEnabled(enabled) {
-    state.enabled = !!enabled;
-    storageSet(STORAGE_KEY, state.enabled);
-    emit();
-    return state.enabled;
-  }
-
-  function reloadPage(options) {
-    const cacheBust = !!(options && options.cacheBust);
-    const views = [sourceWindow, doc() && doc().defaultView, root];
-    for (const page of views) {
-      try {
-        if (cacheBust && page && page.location && typeof page.location.href === 'string') {
-          try {
-            const url = new URL(page.location.href);
-            url.searchParams.set('_fa_score_refresh', `${Date.now()}-${Math.floor(Math.random() * 100000)}`);
-            const target = url.toString();
-            if (typeof page.location.replace === 'function') {
-              page.location.replace(target);
-              return true;
-            }
-            if (typeof page.location.assign === 'function') {
-              page.location.assign(target);
-              return true;
-            }
-            page.location.href = target;
-            return true;
-          } catch (err) { /* URL 不可解析时回退普通刷新 */ }
-        }
-        if (page && page.location && typeof page.location.reload === 'function') {
-          page.location.reload();
-          return true;
-        }
-      } catch (err) { /* try the next window façade; reload may be denied by a test or a detached window */ }
-    }
-    return false;
+    state.mockScore = { status: 'idle', matchedRows: 0, updatedCells: 0, error: null };
   }
 
   function getMemberReportUrl() {
@@ -310,206 +244,174 @@
     }
   }
 
-  function normalizeRequestUrl(value) {
-    if (typeof value === 'string') return value;
-    if (value && typeof value === 'object') {
-      if (typeof value.url === 'string') return value.url;
-      try { return String(value); } catch (err) { return ''; }
+  function getMockReportContext(href) {
+    try {
+      const url = new URL(href);
+      const prefix = (url.searchParams.get('prefix') || '').toLowerCase();
+      const jamId = url.searchParams.get('jamId') || '';
+      if (url.hostname.toLowerCase() !== 'depot.fenbi.com'
+        || url.pathname !== '/mockreport/single.html'
+        || prefix !== 'xingce'
+        || !/^\d+$/.test(jamId)) return null;
+      return {
+        jamId,
+        prefix,
+        url: `https://tiku.fenbi.com/api/xingce/jams/${jamId}/member/report/simple`,
+      };
+    } catch (err) {
+      return null;
     }
-    return '';
   }
 
-  function isTargetUrl(url) {
-    return typeof url === 'string' && (SPA_REPORT_RE.test(url) || DEPOT_SIMPLE_RE.test(url) || DEPOT_RANK_RE.test(url));
-  }
-
-  function unlockPayload(url, payload) {
-    if (!payload || typeof payload !== 'object') return false;
-    let changed = false;
-    if (SPA_REPORT_RE.test(url)) {
-      for (const shell of [payload.data, payload]) {
-        if (!shell || !Array.isArray(shell.subReports)) continue;
-        for (const entry of shell.subReports) {
-          if (entry && entry.type === 0 && entry.basicType === 2
-            && entry.limitScore !== null && entry.limitScore !== undefined) {
-            entry.limitScore = null;
-            changed = true;
-          }
-        }
-      }
-      return changed;
+  function mockReportRoot(payload) {
+    if (!payload || typeof payload !== 'object' || Array.isArray(payload)) throw new Error('真实分数接口没有返回有效数据');
+    if (payload.code !== undefined && Number(payload.code) !== 1) {
+      throw new Error(payload.msg || payload.message || '获取真实分数失败');
     }
-    if (DEPOT_SIMPLE_RE.test(url) || DEPOT_RANK_RE.test(url)) {
-      for (const shell of [payload.data, payload]) {
-        if (!shell || typeof shell !== 'object' || Array.isArray(shell)) continue;
-        if (shell.limitScore !== null && shell.limitScore !== undefined) {
-          shell.limitScore = null;
-          changed = true;
-        }
-      }
+    for (const value of [payload.data, payload]) {
+      if (value && typeof value === 'object' && !Array.isArray(value)
+        && (Array.isArray(value.provinceRank) || Array.isArray(value.positionRank))) return value;
     }
-    return changed;
+    throw new Error('真实分数接口暂无榜单数据');
   }
 
-  // Runs before the official renderer sees an API response: removing limitScore
-  // makes the site's own score/rank formatting show the uncapped numbers.
-  function transformResponseText(url, text) {
-    if (!isTargetUrl(url) || typeof text !== 'string' || !text) return text;
-    let payload;
-    try { payload = JSON.parse(text); } catch (err) { return text; }
-    return unlockPayload(url, payload) ? JSON.stringify(payload) : text;
+  function isScoreText(value) {
+    return /^\s*\d+(?:\.\d+)?\+?\s*$/.test(value || '');
   }
 
-  function transformResponseValue(url, value, objectCache) {
-    if (typeof value === 'string') return transformResponseText(url, value);
-    if (!value || typeof value !== 'object' || !isTargetUrl(url)) return value;
-    const cached = objectCache.get(value);
-    if (cached && cached.url === url) return cached.value;
-    let copy;
-    try { copy = JSON.parse(JSON.stringify(value)); } catch (err) { return value; }
-    const result = unlockPayload(url, copy) ? copy : value;
-    objectCache.set(value, { url, value: result });
-    return result;
-  }
-
-  function findDescriptor(proto, name) {
-    let current = proto;
-    while (current) {
-      const descriptor = Object.getOwnPropertyDescriptor(current, name);
-      if (descriptor) return descriptor;
-      current = Object.getPrototypeOf(current);
+  function headerColumns(table) {
+    const rows = Array.from(table.rows || []);
+    for (let index = 0; index < Math.min(rows.length, 3); index += 1) {
+      const cells = Array.from(rows[index].cells || []).map((cell) => cell.textContent.replace(/\s+/g, ''));
+      const rank = cells.findIndex((text) => text.includes('排名'));
+      const score = cells.findIndex((text) => text.includes('得分') || text.includes('分数'));
+      const name = cells.findIndex((text) => text.includes('昵称') || text.includes('用户名') || text.includes('姓名'));
+      if (rank >= 0 && score >= 0 && name >= 0) return { rows, headerIndex: index, rank, score, name };
     }
     return null;
   }
 
-  function installXhrHook(pageWindow, shouldUnlock) {
-    const XHR = pageWindow.XMLHttpRequest;
-    const proto = XHR && XHR.prototype;
-    if (!proto || typeof proto.open !== 'function') return null;
-    const textDesc = findDescriptor(proto, 'responseText');
-    const responseDesc = findDescriptor(proto, 'response');
-    if (!textDesc || typeof textDesc.get !== 'function' || !textDesc.configurable
-      || !responseDesc || typeof responseDesc.get !== 'function' || !responseDesc.configurable) return null;
-    const openDesc = findDescriptor(proto, 'open');
-    const originalOpen = proto.open;
-    const originalTextGet = textDesc.get;
-    const originalResponseGet = responseDesc.get;
-    const urls = new WeakMap();
-    const objectCache = new WeakMap();
-    const observedRequests = new WeakSet();
-    function observe(request) {
-      if (observedRequests.has(request)) return;
-      observedRequests.add(request);
-      sourceStats.observed += 1;
+  function rankMap(list) {
+    const map = new Map();
+    for (const item of Array.isArray(list) ? list : []) {
+      if (!item || typeof item !== 'object') continue;
+      const rank = String(item.rank === undefined || item.rank === null ? '' : item.rank).trim();
+      const name = String(item.nickName || item.nickname || item.name || '').trim();
+      const score = typeof item.score === 'number' ? item.score : (typeof item.score === 'string' && item.score.trim() ? Number(item.score) : NaN);
+      if (!/^\d+$/.test(rank) || !name || !Number.isFinite(score)) continue;
+      map.set(`${rank}\u0000${name}`, score);
     }
-    const trackedOpen = function open() {
-      try { urls.set(this, normalizeRequestUrl(arguments[1])); } catch (err) { /* ignore exotic bindings */ }
-      return originalOpen.apply(this, arguments);
-    };
-    const textGetter = function responseText() {
-      const raw = originalTextGet.call(this);
-      const url = urls.get(this);
-      if (!url || !shouldUnlock()) return raw;
-      observe(this);
-      const next = transformResponseText(url, raw);
-      if (next !== raw) sourceStats.transformed += 1;
-      return next;
-    };
-    const responseGetter = function response() {
-      const raw = originalResponseGet.call(this);
-      const url = urls.get(this);
-      if (!url || !shouldUnlock()) return raw;
-      observe(this);
-      const next = transformResponseValue(url, raw, objectCache);
-      if (next !== raw) sourceStats.transformed += 1;
-      return next;
-    };
-    let cleaned = false;
-    function cleanup() {
-      if (cleaned) return;
-      cleaned = true;
-      try { if (openDesc) Object.defineProperty(proto, 'open', openDesc); else proto.open = originalOpen; } catch (err) { /* best effort */ }
-      try { Object.defineProperty(proto, 'responseText', textDesc); } catch (err) { /* best effort */ }
-      try { Object.defineProperty(proto, 'response', responseDesc); } catch (err) { /* best effort */ }
-    }
-    try {
-      if (openDesc) Object.defineProperty(proto, 'open', Object.assign({}, openDesc, { value: trackedOpen }));
-      else proto.open = trackedOpen;
-      Object.defineProperty(proto, 'responseText', Object.assign({}, textDesc, { get: textGetter }));
-      Object.defineProperty(proto, 'response', Object.assign({}, responseDesc, { get: responseGetter }));
-    } catch (err) {
-      cleanup();
-      return null;
-    }
-    return cleanup;
+    return map;
   }
 
-  function installFetchHook(pageWindow, shouldUnlock) {
-    const originalFetch = pageWindow.fetch;
-    const ResponseCtor = pageWindow.Response;
-    if (typeof originalFetch !== 'function' || typeof ResponseCtor !== 'function') return null;
-    const wrappedFetch = function fetch(input) {
-      const url = normalizeRequestUrl(input);
-      const pending = originalFetch.apply(this, arguments);
-      if (!isTargetUrl(url)) return pending;
-      return Promise.resolve(pending).then((response) => {
-        if (!shouldUnlock() || !response || typeof response.clone !== 'function') return response;
-        let copy;
-        try { copy = response.clone(); } catch (err) { return response; }
-        return Promise.resolve(copy.text()).then((text) => {
-          if (!shouldUnlock()) return response;
-          sourceStats.observed += 1;
-          const next = transformResponseText(url, text);
-          if (next !== text) sourceStats.transformed += 1;
-          if (next === text) return response;
-          return new ResponseCtor(next, {
-            status: response.status, statusText: response.statusText, headers: response.headers,
-          });
-        }).catch(() => response);
+  function findScoreTextNode(node) {
+    for (const child of Array.from(node.childNodes || [])) {
+      if (child.nodeType === 3 && isScoreText(child.nodeValue)) return child;
+      if (child.nodeType === 1) {
+        const nested = findScoreTextNode(child);
+        if (nested) return nested;
+      }
+    }
+    return null;
+  }
+
+  function applyRankScores(document, report) {
+    const maps = [report.provinceRank, report.positionRank].filter(Array.isArray).map(rankMap).filter((map) => map.size > 0);
+    if (!maps.length) throw new Error('真实分数接口暂无可用排名');
+    let matchedRows = 0;
+    let updatedCells = 0;
+    for (const table of Array.from(document.querySelectorAll('table'))) {
+      const columns = headerColumns(table);
+      if (!columns) continue;
+      const rows = columns.rows.slice(columns.headerIndex + 1);
+      const candidates = maps.map((map) => {
+        let count = 0;
+        for (const row of rows) {
+          const cells = Array.from(row.cells || []);
+          if (!cells[columns.rank] || !cells[columns.score] || !cells[columns.name]) continue;
+          const rank = cells[columns.rank].textContent.trim();
+          const name = cells[columns.name].textContent.trim();
+          if (map.has(`${rank}\u0000${name}`) && isScoreText(cells[columns.score].textContent)) count += 1;
+        }
+        return count;
       });
-    };
-    try {
-      pageWindow.fetch = wrappedFetch;
-    } catch (err) {
-      return null;
+      let best = 0;
+      for (let index = 1; index < candidates.length; index += 1) {
+        if (candidates[index] > candidates[best]) best = index;
+      }
+      const chosen = maps[best];
+      if (!chosen || !candidates[best]) continue;
+      for (const row of rows) {
+        const cells = Array.from(row.cells || []);
+        if (!cells[columns.rank] || !cells[columns.score] || !cells[columns.name]) continue;
+        const rank = cells[columns.rank].textContent.trim();
+        const name = cells[columns.name].textContent.trim();
+        const textCell = cells[columns.score];
+        if (!isScoreText(textCell.textContent)) continue;
+        const actual = chosen.get(`${rank}\u0000${name}`);
+        if (actual === undefined) continue;
+        matchedRows += 1;
+        const textNode = findScoreTextNode(textCell);
+        if (!textNode) continue;
+        const formatted = rawScore(actual);
+        if (textNode.nodeValue !== formatted) {
+          textNode.nodeValue = formatted;
+          updatedCells += 1;
+        }
+      }
     }
-    if (pageWindow.fetch !== wrappedFetch) return null;
-    return function cleanup() {
-      try { pageWindow.fetch = originalFetch; } catch (err) { /* best effort */ }
-    };
+    if (!matchedRows) throw new Error('未找到与官方报告匹配的榜单，请稍后再试');
+    return { matchedRows, updatedCells };
   }
 
-  function uninstallSourceUnlock() {
-    if (sourceCleanup) sourceCleanup();
-    sourceCleanup = null;
-    sourceWindow = null;
-    sourceStats.observed = 0;
-    sourceStats.transformed = 0;
+  function getMockScoreState() {
+    return Object.assign({}, state.mockScore);
   }
 
-  function installSourceUnlock(pageWindow, enabled) {
-    if (!pageWindow || (typeof pageWindow !== 'object' && typeof pageWindow !== 'function')) return false;
-    if (enabled !== undefined) state.enabled = normalizeEnabled(enabled);
-    if (sourceCleanup && sourceWindow === pageWindow) return true;
-    uninstallSourceUnlock();
-    sourceStats.observed = 0;
-    sourceStats.transformed = 0;
-    const cleanups = [];
-    const xhrCleanup = installXhrHook(pageWindow, () => state.enabled);
-    if (xhrCleanup) cleanups.push(xhrCleanup);
-    const fetchCleanup = installFetchHook(pageWindow, () => state.enabled);
-    if (fetchCleanup) cleanups.push(fetchCleanup);
-    if (!cleanups.length) return false;
-    sourceWindow = pageWindow;
-    sourceCleanup = () => { for (const cleanup of cleanups.reverse()) cleanup(); };
-    return true;
+  function showRealScores() {
+    if (state.mockScore.status === 'loading' && mockScoreTask) return mockScoreTask;
+    if (state.mockScore.status === 'done') {
+      return Promise.resolve({ matchedRows: state.mockScore.matchedRows, updatedCells: state.mockScore.updatedCells });
+    }
+    const document = doc();
+    const context = document && document.location ? getMockReportContext(document.location.href) : null;
+    if (!context) {
+      const error = new Error('当前页面不支持显示真实分数');
+      state.mockScore = { status: 'error', matchedRows: 0, updatedCells: 0, error: error.message };
+      emit();
+      return Promise.reject(error);
+    }
+    const token = ++mockScoreToken;
+    state.mockScore = { status: 'loading', matchedRows: 0, updatedCells: 0, error: null };
+    emit();
+    const task = requestJson(context.url, { cache: 'no-store' }).then((payload) => {
+      const report = mockReportRoot(payload);
+      report.limitScore = 100;
+      if (payload !== report) payload.limitScore = 100;
+      const result = applyRankScores(document, report);
+      if (token === mockScoreToken) {
+        state.mockScore = { status: 'done', matchedRows: result.matchedRows, updatedCells: result.updatedCells, error: null };
+        emit();
+      }
+      return result;
+    }).catch((err) => {
+      const error = err instanceof Error ? err : new Error(errorText(err));
+      if (token === mockScoreToken) {
+        state.mockScore = { status: 'error', matchedRows: 0, updatedCells: 0, error: errorText(error) };
+        emit();
+      }
+      throw error;
+    }).finally(() => {
+      if (mockScoreTask === task) mockScoreTask = null;
+    });
+    mockScoreTask = task;
+    return task;
   }
 
   return {
-    configure, start, stop, refresh, setEnabled, isEnabled: () => state.enabled,
-    subscribe, onChange: subscribe, getMemberReportUrl, openMemberReport, buildReportUrl,
-    installSourceUnlock, uninstallSourceUnlock, transformResponseText, reloadPage,
-    getSourceStats: () => ({ installed: !!sourceCleanup, observed: sourceStats.observed, transformed: sourceStats.transformed }),
-    rawScore, _state: state,
+    configure, start, stop, refresh, subscribe, onChange: subscribe,
+    getMemberReportUrl, openMemberReport, buildReportUrl,
+    getMockReportContext, getMockScoreState, showRealScores, rawScore,
+    _state: state,
   };
 });

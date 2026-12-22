@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         FoxBili助手
 // @namespace    local.foxbili.assistant
-// @version      0.9.50
+// @version      0.9.51
 // @description  FoxBili助手：悬浮按钮、题目纯文本/图片复制与 AI 侧栏联动、隐藏解析视频、专注模式、划词查词（触屏选中后点按查词）、生词本、题目收藏、精简试卷打印、复盘报告、85+真实分解锁与会员模考报告入口
 // @updateURL    https://gh-proxy.org/https://raw.githubusercontent.com/zeemood/tampermonkey-scripts/main/fenbi/fenbi.foxbili-assistant.user.js
 // @downloadURL  https://gh-proxy.org/https://raw.githubusercontent.com/zeemood/tampermonkey-scripts/main/fenbi/fenbi.foxbili-assistant.user.js
@@ -50,7 +50,7 @@
   'use strict';
 
   const HOST_ID = 'foxbili-assistant-host';
-  const VERSION = '0.9.50';
+  const VERSION = '0.9.51';
   const UPDATE_SCRIPT_URL = 'https://gh-proxy.org/https://raw.githubusercontent.com/zeemood/tampermonkey-scripts/main/fenbi/fenbi.foxbili-assistant.user.js';
   const LEGACY_BRAND = String.fromCharCode(101, 108, 105, 101, 110);
   const POS_KEY = 'fa-fab-position-v1';
@@ -265,10 +265,14 @@
             },
             set(key, value) {
               try { GM_setValue(key, value); } catch (err) { /* 忽略存储失败 */ }
+              try { pageWindow.localStorage.setItem(key, String(value)); } catch (err) { /* 页面存储不可用时仅保留 GM 设置 */ }
             },
           },
         });
       }
+      try {
+        pageWindow.localStorage.setItem(EXAM_SCORE_UNLOCK_SETTING_KEY, String(examScoreUnlockEnabled()));
+      } catch (err) { /* 轻量前置脚本读不到镜像时保持默认开启 */ }
       if (!tools.installSourceUnlock(pageWindow, examScoreUnlockEnabled())) return false;
       examScoreSourceBootstrapped = true;
       return true;
@@ -299,9 +303,8 @@
     } catch (err) { /* 清理失败只影响地址栏，不影响真实分数 */ }
   }
 
-  // Tampermonkey 需要先准备好 @require 才会执行脚本。若会员报告页的首个请求
-  // 恰好在接管前已经完成，用唯一查询参数重新加载；强制重新取文档，为依赖求值
-  // 留出时间，让下一次首屏请求一定先经过源头钩子。
+  // 轻量前置脚本通常已在首屏前完成接管；若两个源都还没观察过报告请求，
+  // 仅在确认报告请求已经发出时做有限次缓存刷新，作为旧环境或加载异常时的兜底。
   function recoverDepotScoreSource(attempt) {
     clearExamScoreRefreshMarker();
     const tools = moduleApi('examScoreTools');
@@ -310,11 +313,18 @@
       return;
     }
     let stats = null;
+    let earlyStats = null;
+    let earlyInstalled = false;
     try {
       if (typeof tools.getSourceStats === 'function') stats = tools.getSourceStats();
+      const pageWindow = typeof unsafeWindow !== 'undefined' ? unsafeWindow : window;
+      if (pageWindow.__foxbiliScoreEarly && pageWindow.__foxbiliScoreEarly.stats) {
+        earlyStats = pageWindow.__foxbiliScoreEarly.stats;
+        earlyInstalled = !!pageWindow.__foxbiliScoreEarly.installed;
+      }
     } catch (err) { /* 无法读取统计时不做恢复 */ }
-    if (!stats || !stats.installed) return;
-    if (stats.observed > 0) {
+    if (!((stats && stats.installed) || earlyInstalled)) return;
+    if ((stats && stats.observed > 0) || (earlyStats && earlyStats.observed > 0)) {
       clearExamScoreRecoveryGuard();
       return;
     }

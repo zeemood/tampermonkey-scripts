@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         FoxBili 分数源头前置
 // @namespace    local.foxbili.early-score
-// @version      0.1.0
+// @version      0.1.1
 // @description  在粉笔会员模考报告首屏请求前接管官方接口响应，让官方页面直接显示未封顶的真实分数与排名。
 // @match        https://depot.fenbi.com/*
 // @run-at       document-start
@@ -68,7 +68,7 @@
     return null;
   }
 
-  const api = { version: '0.1.0', installed: false, stats };
+  const api = { version: '0.1.1', installed: false, startedAt: Math.round(performance.now()), readyStateAtStart: document.readyState, stats };
   try {
     Object.defineProperty(window, '__foxbiliScoreEarly', { value: api, configurable: true });
   } catch (err) { /* The hook still works if the page reserves the diagnostic global. */ }

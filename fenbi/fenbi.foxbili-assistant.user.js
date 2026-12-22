@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         FoxBili助手
 // @namespace    local.foxbili.assistant
-// @version      0.9.52
-// @description  FoxBili助手：悬浮按钮、题目纯文本/图片复制与 AI 侧栏联动、隐藏解析视频、专注模式、划词查词（触屏选中后点按查词）、生词本、题目收藏、精简试卷打印、复盘报告、85+真实分解锁与会员模考报告入口
+// @version      0.9.53
+// @description  FoxBili助手：悬浮按钮、题目纯文本/图片复制与 AI 侧栏联动、隐藏解析视频、专注模式、划词查词（触屏选中后点按查词）、生词本、题目收藏、精简试卷打印、复盘报告、会员模考报告入口与会员报告真实分数显示
 // @updateURL    https://gh-proxy.org/https://raw.githubusercontent.com/zeemood/tampermonkey-scripts/main/fenbi/fenbi.foxbili-assistant.user.js
 // @downloadURL  https://gh-proxy.org/https://raw.githubusercontent.com/zeemood/tampermonkey-scripts/main/fenbi/fenbi.foxbili-assistant.user.js
 // @match        https://spa.fenbi.com/*
@@ -10,7 +10,7 @@
 // @match        https://depot.fenbi.com/*
 // @run-at       document-start
 // @icon         https://www.fenbi.com/favicon.ico
-// @require      https://cdn.jsdelivr.net/gh/zeemood/tampermonkey-scripts@6f7a872/fenbi/modules/exam-score-tools.js
+// @require      https://cdn.jsdelivr.net/gh/zeemood/tampermonkey-scripts@33ec333/fenbi/modules/exam-score-tools.js
 // @require      https://gh-proxy.org/https://github.com/zeemood/tampermonkey-scripts/blob/main/fenbi/vendor/snapdom.min.js
 // @require      https://gh-proxy.org/https://github.com/zeemood/tampermonkey-scripts/blob/main/fenbi/modules/ti-copier.js
 // @require      https://gh-proxy.org/https://github.com/zeemood/tampermonkey-scripts/blob/main/fenbi/modules/solution-video-hider.js
@@ -33,7 +33,7 @@
 // @connect      search.people.cn
 // @connect      dav.jianguoyun.com
 // @connect      *
-// @resource     foxbiliAssistantCss https://gh-proxy.org/https://github.com/zeemood/tampermonkey-scripts/blob/main/fenbi/styles/foxbili-assistant.css
+// @resource     foxbiliAssistantCss https://gh-proxy.org/https://github.com/zeemood/tampermonkey-scripts/blob/main/fenbi/styles/foxbili-assistant.css?v=0.9.53
 // @resource     foxbiliTiCopierCss https://gh-proxy.org/https://github.com/zeemood/tampermonkey-scripts/blob/main/fenbi/styles/ti-copier.css
 // @resource     foxbiliWebdavCss https://gh-proxy.org/https://github.com/zeemood/tampermonkey-scripts/blob/main/fenbi/styles/webdav.css
 // @resource     foxbiliHoverDictCss https://gh-proxy.org/https://github.com/zeemood/tampermonkey-scripts/blob/main/fenbi/styles/hover-dict.css?v=0.9.38
@@ -50,7 +50,8 @@
   'use strict';
 
   const HOST_ID = 'foxbili-assistant-host';
-  const VERSION = '0.9.52';
+  const SCORE_HOST_ID = 'foxbili-score-host';
+  const VERSION = '0.9.53';
   const UPDATE_SCRIPT_URL = 'https://gh-proxy.org/https://raw.githubusercontent.com/zeemood/tampermonkey-scripts/main/fenbi/fenbi.foxbili-assistant.user.js';
   const LEGACY_BRAND = String.fromCharCode(101, 108, 105, 101, 110);
   const POS_KEY = 'fa-fab-position-v1';
@@ -75,8 +76,6 @@
   const QUESTION_SELECTOR_CSS_RESOURCE_NAME = 'foxbiliQuestionSelectorCss';
   const FOCUS_PRACTICE_CSS_RESOURCE_NAME = 'foxbiliFocusPracticeCss';
   const REVIEW_REPORT_CSS_RESOURCE_NAME = 'foxbiliReviewReportCss';
-  const EXAM_SCORE_UNLOCK_SETTING_KEY = 'fa.feature.score-unlock';
-
   function migrateStorageKeys(storage) {
     if (!storage) return;
     let keys = [];
@@ -222,66 +221,6 @@
       return null;
     }
   }
-
-  function examScoreUnlockEnabled() {
-    const module = moduleApi('examScoreTools');
-    if (module && typeof module.isEnabled === 'function') return !!module.isEnabled();
-    try {
-      const value = GM_getValue(EXAM_SCORE_UNLOCK_SETTING_KEY, true);
-      return !(value === false || value === 'false' || value === 0 || value === '0');
-    } catch (err) {
-      return true;
-    }
-  }
-
-  function setExamScoreUnlockEnabled(enabled) {
-    const module = moduleApi('examScoreTools');
-    if (module && typeof module.setEnabled === 'function') {
-      module.setEnabled(!!enabled);
-      if (typeof module.reloadPage === 'function') module.reloadPage();
-      return;
-    }
-    try {
-      GM_setValue(EXAM_SCORE_UNLOCK_SETTING_KEY, !!enabled);
-    } catch (err) { /* 存储不可用时仅在当前页面生效 */ }
-    try { location.reload(); } catch (err) { /* 忽略无法刷新的页面 */ }
-  }
-
-  let examScoreSourceBootstrapped = false;
-
-  function bootstrapExamScoreSource() {
-    if (examScoreSourceBootstrapped) return true;
-    const tools = moduleApi('examScoreTools');
-    if (!tools || typeof tools.installSourceUnlock !== 'function') return false;
-    const pageWindow = typeof unsafeWindow !== 'undefined' ? unsafeWindow : window;
-    try {
-      if (typeof tools.configure === 'function') {
-        tools.configure({
-          storage: {
-            get(key) {
-              try { return GM_getValue(key, null); } catch (err) { return null; }
-            },
-            set(key, value) {
-              try { GM_setValue(key, value); } catch (err) { /* 忽略存储失败 */ }
-              try { pageWindow.localStorage.setItem(key, String(value)); } catch (err) { /* 页面存储不可用时仅保留 GM 设置 */ }
-            },
-          },
-        });
-      }
-      try {
-        pageWindow.localStorage.setItem(EXAM_SCORE_UNLOCK_SETTING_KEY, String(examScoreUnlockEnabled()));
-      } catch (err) { /* 轻量前置脚本读不到镜像时保持默认开启 */ }
-      if (!tools.installSourceUnlock(pageWindow, examScoreUnlockEnabled())) return false;
-      examScoreSourceBootstrapped = true;
-      return true;
-    } catch (err) {
-      console.warn('[FoxBili助手] 真实分数接口拦截初始化失败', err);
-      return false;
-    }
-  }
-
-  // 在其余 UI 初始化之前尽早接管分数接口。
-  bootstrapExamScoreSource();
 
   function isHoverDictEnabled() {
     try {
@@ -436,7 +375,6 @@
     const copyEnabled = isTiCopierEnabled();
     const dictEnabled = isHoverDictEnabled();
     const videoHiderEnabled = isSolutionVideoHiderEnabled();
-    const scoreUnlockEnabled = examScoreUnlockEnabled();
 
     panel = document.createElement('section');
     panel.id = 'fa-panel';
@@ -464,10 +402,6 @@
           <div class="fa-feature-row">
             <span class="fa-feature-name">隐藏解析视频</span>
             <button class="fa-switch" type="button" role="switch" data-feature="solution-video-hider" aria-label="隐藏解析视频" aria-checked="${videoHiderEnabled}"><span class="fa-switch-thumb" aria-hidden="true"></span></button>
-          </div>
-          <div class="fa-feature-row">
-            <span class="fa-feature-name">解锁85+分数</span>
-            <button class="fa-switch" type="button" role="switch" data-feature="score-unlock" aria-label="解锁85+分数" aria-checked="${scoreUnlockEnabled}"><span class="fa-switch-thumb" aria-hidden="true"></span></button>
           </div>
           <button class="fa-feature-row fa-action" type="button" data-action="wordbook">
             <span class="fa-feature-name">生词本</span>
@@ -520,8 +454,6 @@
         } else if (switchEl.getAttribute('data-feature') === 'solution-video-hider') {
           saveSolutionVideoHiderEnabled(next);
           syncSolutionVideoHider(next);
-        } else if (switchEl.getAttribute('data-feature') === 'score-unlock') {
-          setExamScoreUnlockEnabled(next);
         }
       });
     });
@@ -600,6 +532,76 @@
   function togglePanel() {
     if (panelOpen) closePanel();
     else openPanel();
+  }
+
+  function initMockScoreUI() {
+    if (document.getElementById(SCORE_HOST_ID)) return;
+    const tools = moduleApi('examScoreTools');
+    if (!tools || typeof tools.getMockReportContext !== 'function'
+      || typeof tools.showRealScores !== 'function' || typeof tools.subscribe !== 'function'
+      || typeof tools.getMockScoreState !== 'function') return;
+    try {
+      if (!tools.getMockReportContext(location.href)) return;
+      const host = document.createElement('div');
+      host.id = SCORE_HOST_ID;
+      const shadow = host.attachShadow({ mode: 'open' });
+      const style = document.createElement('style');
+      style.textContent = GM_getResourceText(CSS_RESOURCE_NAME) || '';
+      const widget = document.createElement('div');
+      widget.className = 'fa-score-widget';
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'fa-score-button';
+      button.setAttribute('data-action', 'show-real-scores');
+      const status = document.createElement('div');
+      status.className = 'fa-score-status';
+      status.setAttribute('role', 'status');
+      status.setAttribute('aria-live', 'polite');
+      widget.appendChild(button);
+      widget.appendChild(status);
+      shadow.appendChild(style);
+      shadow.appendChild(widget);
+
+      const render = () => {
+        const score = tools.getMockScoreState() || {};
+        if (score.status === 'loading') {
+          button.disabled = true;
+          button.textContent = '读取中…';
+          button.title = '正在读取官方榜单';
+          status.textContent = '正在读取官方榜单…';
+        } else if (score.status === 'done') {
+          button.disabled = true;
+          button.textContent = '已显示真实分数';
+          button.title = '本次页面已回填，刷新后恢复官方显示';
+          status.textContent = `已回填 ${Number(score.matchedRows) || 0} 条榜单分数`;
+        } else if (score.status === 'error') {
+          button.disabled = false;
+          button.textContent = '重试显示真实分数';
+          button.title = '重新读取官方报告并回填真实分数';
+          status.textContent = score.error || '读取真实分数失败';
+        } else {
+          button.disabled = false;
+          button.textContent = '显示真实分数';
+          button.title = '读取官方会员报告，将本页榜单的 85+ 回填为真实分数';
+          status.textContent = '';
+        }
+      };
+
+      button.addEventListener('click', () => {
+        if (button.disabled) return;
+        button.disabled = true;
+        try {
+          const task = tools.showRealScores();
+          if (task && typeof task.catch === 'function') task.catch(() => {});
+        } catch (err) { /* 模块会把失败写入状态并通知界面 */ }
+        render();
+      });
+      document.body.appendChild(host);
+      tools.subscribe(render);
+      render();
+    } catch (err) {
+      console.warn('[FoxBili助手] 真实分数按钮初始化失败', err);
+    }
   }
 
   function finishDrag(event) {
@@ -757,7 +759,6 @@
     if (reviewReport && typeof reviewReport.configure === 'function') {
       reviewReport.configure({ css: GM_getResourceText(REVIEW_REPORT_CSS_RESOURCE_NAME) || '' });
     }
-    bootstrapExamScoreSource();
     const examScoreTools = moduleApi('examScoreTools');
     if (examScoreTools && typeof examScoreTools.start === 'function') examScoreTools.start();
     syncTiCopier(isTiCopierEnabled());
@@ -766,14 +767,17 @@
   }
 
   function boot() {
-    try {
-      // 官方模考报告由轻量前置脚本独立处理；这里不挂助手 UI，也不循环刷新页面。
-      if (new URL(location.href).hostname.toLowerCase() === 'depot.fenbi.com') return;
-    } catch (err) { /* 无法解析地址时仍按普通页面启动 */ }
     if (!document.body) {
       setTimeout(boot, 100);
       return;
     }
+    try {
+      // 会员模考页只挂手动回填真实分数的按钮，不启动助手面板、轮询或接口改写。
+      if (new URL(location.href).hostname.toLowerCase() === 'depot.fenbi.com') {
+        initMockScoreUI();
+        return;
+      }
+    } catch (err) { /* 无法解析地址时仍按普通页面启动 */ }
     let wordbookPage = false;
     try {
       wordbookPage =
@@ -790,9 +794,6 @@
     }
     init();
   }
-
-  // 必须抢在官方首屏请求之前接管页面接口；悬浮面板仍等 DOM 就绪后再挂载。
-  bootstrapExamScoreSource();
 
   if (document.readyState === 'loading') {
     document.addEventListener('DOMContentLoaded', boot, { once: true });

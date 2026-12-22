@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         FoxBili助手
 // @namespace    local.foxbili.assistant
-// @version      0.9.40
-// @description  FoxBili助手：悬浮按钮、题目纯文本/图片复制与 AI 侧栏联动、隐藏解析视频、专注模式、划词查词（触屏选中后点按查词）、生词本、题目收藏与精简试卷打印
+// @version      0.9.41
+// @description  FoxBili助手：悬浮按钮、题目纯文本/图片复制与 AI 侧栏联动、隐藏解析视频、专注模式、划词查词（触屏选中后点按查词）、生词本、题目收藏、精简试卷打印与复盘报告
 // @updateURL    https://gh-proxy.org/https://raw.githubusercontent.com/zeemood/tampermonkey-scripts/main/fenbi/fenbi.foxbili-assistant.user.js
 // @downloadURL  https://gh-proxy.org/https://raw.githubusercontent.com/zeemood/tampermonkey-scripts/main/fenbi/fenbi.foxbili-assistant.user.js
 // @match        https://spa.fenbi.com/*
@@ -20,6 +20,8 @@
 // @require      https://gh-proxy.org/https://github.com/zeemood/tampermonkey-scripts/blob/main/fenbi/modules/print-render.js
 // @require      https://gh-proxy.org/https://github.com/zeemood/tampermonkey-scripts/blob/main/fenbi/modules/print-layout.js?v=0.9.37
 // @require      https://gh-proxy.org/https://github.com/zeemood/tampermonkey-scripts/blob/main/fenbi/modules/focus-practice.js?v=0.9.37
+// @require      https://gh-proxy.org/https://github.com/zeemood/tampermonkey-scripts/blob/main/fenbi/modules/review-core.js?v=0.9.41
+// @require      https://gh-proxy.org/https://github.com/zeemood/tampermonkey-scripts/blob/main/fenbi/modules/review-report.js?v=0.9.41
 // @grant        GM_getValue
 // @grant        GM_setValue
 // @grant        GM_deleteValue
@@ -37,6 +39,7 @@
 // @resource     foxbiliPrintDocumentCss https://gh-proxy.org/https://github.com/zeemood/tampermonkey-scripts/blob/main/fenbi/styles/print-document.css
 // @resource     foxbiliQuestionSelectorCss https://gh-proxy.org/https://github.com/zeemood/tampermonkey-scripts/blob/main/fenbi/styles/question-selector.css
 // @resource     foxbiliFocusPracticeCss https://gh-proxy.org/https://github.com/zeemood/tampermonkey-scripts/blob/main/fenbi/styles/focus-practice.css?v=0.9.37
+// @resource     foxbiliReviewReportCss https://gh-proxy.org/https://github.com/zeemood/tampermonkey-scripts/blob/main/fenbi/styles/review-report.css?v=0.9.41
 // @license      MIT
 // @noframes
 // ==/UserScript==
@@ -45,7 +48,7 @@
   'use strict';
 
   const HOST_ID = 'foxbili-assistant-host';
-  const VERSION = '0.9.40';
+  const VERSION = '0.9.41';
   const UPDATE_SCRIPT_URL = 'https://gh-proxy.org/https://raw.githubusercontent.com/zeemood/tampermonkey-scripts/main/fenbi/fenbi.foxbili-assistant.user.js';
   const LEGACY_BRAND = String.fromCharCode(101, 108, 105, 101, 110);
   const POS_KEY = 'fa-fab-position-v1';
@@ -69,6 +72,7 @@
   const PRINT_DOCUMENT_CSS_RESOURCE_NAME = 'foxbiliPrintDocumentCss';
   const QUESTION_SELECTOR_CSS_RESOURCE_NAME = 'foxbiliQuestionSelectorCss';
   const FOCUS_PRACTICE_CSS_RESOURCE_NAME = 'foxbiliFocusPracticeCss';
+  const REVIEW_REPORT_CSS_RESOURCE_NAME = 'foxbiliReviewReportCss';
 
   function migrateStorageKeys(storage) {
     if (!storage) return;
@@ -392,6 +396,10 @@
             <span class="fa-feature-name">题目收藏</span>
             <span class="fa-chevron" aria-hidden="true">›</span>
           </button>
+          <button class="fa-feature-row fa-action" type="button" data-action="review-report">
+            <span class="fa-feature-name">复盘报告</span>
+            <span class="fa-chevron" aria-hidden="true">›</span>
+          </button>
           <button class="fa-feature-row fa-action" type="button" data-action="focus-practice">
             <span class="fa-feature-name">专注模式</span>
             <span class="fa-chevron" aria-hidden="true">›</span>
@@ -442,6 +450,11 @@
     });
     panel.querySelector('[data-action="question-collect"]').addEventListener('click', () => {
       const module = moduleApi('questionCollector');
+      closePanel();
+      if (module && typeof module.open === 'function') module.open();
+    });
+    panel.querySelector('[data-action="review-report"]').addEventListener('click', () => {
+      const module = moduleApi('reviewReport');
       closePanel();
       if (module && typeof module.open === 'function') module.open();
     });
@@ -638,6 +651,11 @@
     const focusPractice = moduleApi('focusPractice');
     if (focusPractice && typeof focusPractice.configure === 'function') {
       focusPractice.configure(GM_getResourceText(FOCUS_PRACTICE_CSS_RESOURCE_NAME) || '');
+    }
+    const reviewReport = moduleApi('reviewReport');
+    if (reviewReport && typeof reviewReport.configure === 'function') {
+      reviewReport.configure({ css: GM_getResourceText(REVIEW_REPORT_CSS_RESOURCE_NAME) || '' });
+      if (typeof reviewReport.startEnhance === 'function') reviewReport.startEnhance();
     }
     syncTiCopier(isTiCopierEnabled());
     syncHoverDict(isHoverDictEnabled());

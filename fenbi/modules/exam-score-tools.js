@@ -22,6 +22,7 @@
   const reportCache = new Map();
   const pendingReports = new Map();
   const failedAt = new Map();
+  const highestPatches = new Map();
   let loadToken = 0;
   let observer = null;
   let timer = null;
@@ -159,7 +160,7 @@
     return task;
   }
 
-  function removeInline() {
+  function clearOwnScore() {
     if (inlineHost && inlineHost.parentNode) inlineHost.remove();
     inlineHost = null;
     const document = doc();
@@ -167,17 +168,34 @@
     document.querySelectorAll(`[${INLINE_ATTR}]`).forEach((node) => node.remove());
   }
 
+  function restoreHighest() {
+    for (const [node, original] of highestPatches.entries()) {
+      try {
+        node.nodeValue = original.nodeValue;
+        if (original.parent && original.parent.getAttribute('data-foxbili-real-score') === 'highest') {
+          original.parent.removeAttribute('data-foxbili-real-score');
+        }
+      } catch (err) { /* a repainted node is already gone */ }
+    }
+    highestPatches.clear();
+  }
+
+  function removeInline() {
+    clearOwnScore();
+    restoreHighest();
+  }
+
   function renderInline() {
     const info = state.scoreInfo;
     if (!state.enabled || !state.key || !info || !info.capped || info.score === null) {
-      removeInline();
+      clearOwnScore();
       return true;
     }
     const container = doc().querySelector('.score-info-container .my-info-score-container');
     if (!container) return false;
     const signature = `${state.key}|${info.score}`;
     if (inlineHost && inlineHost.parentElement === container && inlineHost.getAttribute(INLINE_ATTR) === signature) return true;
-    removeInline();
+    clearOwnScore();
     const host = doc().createElement('span');
     host.setAttribute(INLINE_ATTR, signature);
     host.style.cssText = 'display:inline-flex;align-items:center;vertical-align:middle;margin-left:10px';
@@ -193,6 +211,39 @@
     shadow.append(style, inner);
     inlineHost = host;
     return true;
+  }
+
+  function renderHighest() {
+    const info = state.scoreInfo;
+    const document = doc();
+    if (!state.enabled || !document || !info || info.highest === null || info.highest === undefined
+      || info.limitScore === null || info.limitScore === undefined || !(info.highest > info.limitScore)) {
+      restoreHighest();
+      return true;
+    }
+    const official = `${rawScore(info.limitScore)}+`;
+    const real = rawScore(info.highest);
+    let found = false;
+    const items = document.querySelectorAll('.total-info-content-item');
+    for (const item of items) {
+      const name = item.querySelector('.total-info-content-left-name');
+      const value = item.querySelector('.total-info-content-left-text');
+      if (!name || !value || name.textContent.trim() !== '最高分') continue;
+      const text = value.textContent.trim();
+      if (text === real && value.getAttribute('data-foxbili-real-score') === 'highest') { found = true; continue; }
+      if (text !== official) continue;
+      let textNode = null;
+      for (const node of value.childNodes) {
+        if (node.nodeType === 3 && node.nodeValue.includes(official)) { textNode = node; break; }
+      }
+      if (!textNode) continue;
+      highestPatches.set(textNode, { nodeValue: textNode.nodeValue, parent: value });
+      textNode.nodeValue = textNode.nodeValue.replace(official, real);
+      value.setAttribute('data-foxbili-real-score', 'highest');
+      found = true;
+    }
+    for (const node of highestPatches.keys()) if (!node.parentNode) highestPatches.delete(node);
+    return found;
   }
 
   function snapshot() {
@@ -229,6 +280,7 @@
     state.error = null;
     state.loading = false;
     renderInline();
+    renderHighest();
     emit();
   }
 
@@ -320,6 +372,7 @@
     state.enabled = !!enabled;
     storageSet(STORAGE_KEY, state.enabled);
     renderInline();
+    renderHighest();
     emit();
     return state.enabled;
   }

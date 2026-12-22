@@ -141,7 +141,9 @@
 
   function getScoreInfo(report) {
     const basic = findSubReport(report, 0);
+    const stats = findSubReport(report, 3);
     const score = toFinite(basic.score);
+    const highest = toFinite(stats.highest);
     const limitRaw = isObject(basic.limitScore) ? basic.limitScore.limitScore : basic.limitScore;
     const limitScore = toFinite(limitRaw);
     const capped = score !== null && limitScore !== null && score > limitScore;
@@ -149,7 +151,7 @@
     if (score !== null) {
       officialText = capped ? `${limitScore}+` : String(Number(score.toFixed(4)));
     }
-    return { score, limitScore, capped, officialText };
+    return { score, highest, limitScore, capped, officialText };
   }
 
   function getMemberReportInfo(report) {

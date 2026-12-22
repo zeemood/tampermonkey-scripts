@@ -8,6 +8,18 @@
   if (typeof module === 'object' && module.exports) module.exports = api;
   root.__FoxBiliAssistantModules = root.__FoxBiliAssistantModules || {};
   root.__FoxBiliAssistantModules.examScoreTools = api;
+  // Tampermonkey 会先求值 @require，再执行主脚本。把不依赖主脚本的源头钩子
+  // 放在这里自启动，避免官方报告的首个请求早于主脚本初始化。
+  try {
+    const pageWindow = typeof unsafeWindow !== 'undefined' ? unsafeWindow : null;
+    if (pageWindow && typeof pageWindow.XMLHttpRequest === 'function') {
+      let enabled = true;
+      try {
+        if (typeof GM_getValue === 'function') enabled = GM_getValue('fa.feature.score-unlock', true);
+      } catch (err) { /* 读取不到设置时默认开启，主脚本稍后会再次配置 */ }
+      api.installSourceUnlock(pageWindow, enabled);
+    }
+  } catch (err) { /* 非 Tampermonkey 页面环境不需要自启动 */ }
 })(typeof globalThis !== 'undefined' ? globalThis : this, function (root, core) {
   'use strict';
 

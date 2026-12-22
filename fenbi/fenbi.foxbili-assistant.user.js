@@ -1,13 +1,14 @@
 // ==UserScript==
 // @name         FoxBili助手
 // @namespace    local.foxbili.assistant
-// @version      0.9.45
+// @version      0.9.46
 // @description  FoxBili助手：悬浮按钮、题目纯文本/图片复制与 AI 侧栏联动、隐藏解析视频、专注模式、划词查词（触屏选中后点按查词）、生词本、题目收藏、精简试卷打印、复盘报告、85+真实分解锁与会员模考报告入口
 // @updateURL    https://gh-proxy.org/https://raw.githubusercontent.com/zeemood/tampermonkey-scripts/main/fenbi/fenbi.foxbili-assistant.user.js
 // @downloadURL  https://gh-proxy.org/https://raw.githubusercontent.com/zeemood/tampermonkey-scripts/main/fenbi/fenbi.foxbili-assistant.user.js
 // @match        https://spa.fenbi.com/*
 // @match        https://www.fenbi.com/spa/tiku/*
-// @run-at       document-idle
+// @match        https://depot.fenbi.com/*
+// @run-at       document-start
 // @icon         https://www.fenbi.com/favicon.ico
 // @require      https://gh-proxy.org/https://github.com/zeemood/tampermonkey-scripts/blob/main/fenbi/vendor/snapdom.min.js
 // @require      https://gh-proxy.org/https://github.com/zeemood/tampermonkey-scripts/blob/main/fenbi/modules/ti-copier.js
@@ -22,7 +23,7 @@
 // @require      https://gh-proxy.org/https://github.com/zeemood/tampermonkey-scripts/blob/main/fenbi/modules/focus-practice.js?v=0.9.37
 // @require      https://cdn.jsdelivr.net/gh/zeemood/tampermonkey-scripts@75efcee/fenbi/modules/review-core.js
 // @require      https://gh-proxy.org/https://github.com/zeemood/tampermonkey-scripts/blob/main/fenbi/modules/review-report.js?v=0.9.43
-// @require      https://cdn.jsdelivr.net/gh/zeemood/tampermonkey-scripts@75efcee/fenbi/modules/exam-score-tools.js
+// @require      https://cdn.jsdelivr.net/gh/zeemood/tampermonkey-scripts@0a247d5/fenbi/modules/exam-score-tools.js
 // @grant        GM_getValue
 // @grant        GM_setValue
 // @grant        GM_deleteValue
@@ -41,7 +42,6 @@
 // @resource     foxbiliQuestionSelectorCss https://gh-proxy.org/https://github.com/zeemood/tampermonkey-scripts/blob/main/fenbi/styles/question-selector.css
 // @resource     foxbiliFocusPracticeCss https://gh-proxy.org/https://github.com/zeemood/tampermonkey-scripts/blob/main/fenbi/styles/focus-practice.css?v=0.9.37
 // @resource     foxbiliReviewReportCss https://gh-proxy.org/https://github.com/zeemood/tampermonkey-scripts/blob/main/fenbi/styles/review-report.css?v=0.9.42
-// @resource     foxbiliExamScoreToolsCss https://gh-proxy.org/https://github.com/zeemood/tampermonkey-scripts/blob/main/fenbi/styles/exam-score-tools.css?v=0.9.42
 // @license      MIT
 // @noframes
 // ==/UserScript==
@@ -50,7 +50,7 @@
   'use strict';
 
   const HOST_ID = 'foxbili-assistant-host';
-  const VERSION = '0.9.45';
+  const VERSION = '0.9.46';
   const UPDATE_SCRIPT_URL = 'https://gh-proxy.org/https://raw.githubusercontent.com/zeemood/tampermonkey-scripts/main/fenbi/fenbi.foxbili-assistant.user.js';
   const LEGACY_BRAND = String.fromCharCode(101, 108, 105, 101, 110);
   const POS_KEY = 'fa-fab-position-v1';
@@ -75,7 +75,6 @@
   const QUESTION_SELECTOR_CSS_RESOURCE_NAME = 'foxbiliQuestionSelectorCss';
   const FOCUS_PRACTICE_CSS_RESOURCE_NAME = 'foxbiliFocusPracticeCss';
   const REVIEW_REPORT_CSS_RESOURCE_NAME = 'foxbiliReviewReportCss';
-  const EXAM_SCORE_TOOLS_CSS_RESOURCE_NAME = 'foxbiliExamScoreToolsCss';
   const EXAM_SCORE_UNLOCK_SETTING_KEY = 'fa.feature.score-unlock';
 
   function migrateStorageKeys(storage) {
@@ -239,11 +238,42 @@
     const module = moduleApi('examScoreTools');
     if (module && typeof module.setEnabled === 'function') {
       module.setEnabled(!!enabled);
+      if (typeof module.reloadPage === 'function') module.reloadPage();
       return;
     }
     try {
       GM_setValue(EXAM_SCORE_UNLOCK_SETTING_KEY, !!enabled);
     } catch (err) { /* 存储不可用时仅在当前页面生效 */ }
+    try { location.reload(); } catch (err) { /* 忽略无法刷新的页面 */ }
+  }
+
+  let examScoreSourceBootstrapped = false;
+
+  function bootstrapExamScoreSource() {
+    if (examScoreSourceBootstrapped) return true;
+    const tools = moduleApi('examScoreTools');
+    if (!tools || typeof tools.installSourceUnlock !== 'function') return false;
+    const pageWindow = typeof unsafeWindow !== 'undefined' ? unsafeWindow : window;
+    try {
+      if (typeof tools.configure === 'function') {
+        tools.configure({
+          storage: {
+            get(key) {
+              try { return GM_getValue(key, null); } catch (err) { return null; }
+            },
+            set(key, value) {
+              try { GM_setValue(key, value); } catch (err) { /* 忽略存储失败 */ }
+            },
+          },
+        });
+      }
+      if (!tools.installSourceUnlock(pageWindow, examScoreUnlockEnabled())) return false;
+      examScoreSourceBootstrapped = true;
+      return true;
+    } catch (err) {
+      console.warn('[FoxBili助手] 真实分数接口拦截初始化失败', err);
+      return false;
+    }
   }
 
   function isHoverDictEnabled() {
@@ -720,17 +750,18 @@
     if (reviewReport && typeof reviewReport.configure === 'function') {
       reviewReport.configure({ css: GM_getResourceText(REVIEW_REPORT_CSS_RESOURCE_NAME) || '' });
     }
+    bootstrapExamScoreSource();
     const examScoreTools = moduleApi('examScoreTools');
-    if (examScoreTools && typeof examScoreTools.configure === 'function') {
-      examScoreTools.configure({ css: GM_getResourceText(EXAM_SCORE_TOOLS_CSS_RESOURCE_NAME) || '' });
-      if (typeof examScoreTools.start === 'function') examScoreTools.start();
-    }
+    if (examScoreTools && typeof examScoreTools.start === 'function') examScoreTools.start();
     syncTiCopier(isTiCopierEnabled());
     syncHoverDict(isHoverDictEnabled());
     syncSolutionVideoHider(isSolutionVideoHiderEnabled());
   }
 
   function boot() {
+    try {
+      if (new URL(location.href).hostname.toLowerCase() === 'depot.fenbi.com') return;
+    } catch (err) { /* 无法解析地址时仍按普通页面启动 */ }
     if (!document.body) {
       setTimeout(boot, 100);
       return;
@@ -751,6 +782,9 @@
     }
     init();
   }
+
+  // 必须抢在官方首屏请求之前接管页面接口；悬浮面板仍等 DOM 就绪后再挂载。
+  bootstrapExamScoreSource();
 
   if (document.readyState === 'loading') {
     document.addEventListener('DOMContentLoaded', boot, { once: true });

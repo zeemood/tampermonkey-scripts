@@ -34,10 +34,6 @@
   let rootEl = null;
   let contentEl = null;
   let keydownDoc = null;
-  let enhanceHost = null;
-  let enhanceObserver = null;
-  let enhanceTimer = null;
-  let enhanceDebounce = null;
   const reportCache = new Map();
   const pendingReports = new Map();
   const reportFailedAt = new Map();
@@ -90,8 +86,6 @@
   function percent(value, digits = 1) { return value === null || value === undefined ? '—' : `${num(value, digits)}%`; }
   function seconds(value, digits = 1) { return value === null || value === undefined ? '—' : `${num(value, digits)} 秒`; }
   function duration(value) { return core.formatDuration(value); }
-  function rawScore(value) { return core.toFinite(value) === null ? '—' : num(value, 4); }
-
   function storageGet(key) {
     if (options.storage) return options.storage.get(key);
     const gm = gmFunction('GM_getValue');
@@ -360,11 +354,6 @@
       make('div', { class: 'fr-brand-text' }, title, make('div', { class: 'fr-brand-sub', text: subtitle })),
     );
     const actions = make('div', { class: 'fr-head-actions' });
-    if (state.view === 'report' && dataset && dataset.memberInfo && dataset.memberInfo.available) {
-      actions.appendChild(make('a', {
-        class: 'fr-head-link', href: dataset.memberInfo.url, target: '_blank', rel: 'noopener noreferrer', text: '会员模考报告 ↗',
-      }));
-    }
     if (state.view === 'report') {
       actions.appendChild(make('button', {
         class: 'fr-head-btn', type: 'button', 'data-action': 'manage-rules', text: '管理规则',
@@ -392,18 +381,15 @@
       make('div', { class: 'fr-eyebrow', text: dataset.isMock ? 'MOCK EXAM REVIEW' : 'PRACTICE REVIEW' }),
     );
     const scoreLine = make('div', { class: 'fr-score-line' });
-    const scoreMain = make('div', { class: `fr-score-main${o.capped ? ' is-capped' : ''}`, title: o.rawScore === null ? '' : `报告接口原始分：${rawScore(o.rawScore)}` });
+    const scoreMain = make('div', { class: `fr-score-main${o.capped ? ' is-capped' : ''}` });
     scoreMain.appendChild(doc().createTextNode(o.officialScoreText === '—' ? '—' : o.officialScoreText));
     if (o.fullmark !== null && o.fullmark !== undefined) scoreMain.appendChild(make('small', { text: `/ ${num(o.fullmark, 0)}` }));
     scoreLine.appendChild(scoreMain);
-    if (o.capped && o.rawScore !== null) {
-      scoreLine.appendChild(make('span', { class: 'fr-real-score' }, '真实分', make('b', { 'data-testid': 'real-score', text: rawScore(o.rawScore) })));
-    }
     scoreBlock.appendChild(scoreLine);
     let scoreNote;
-    if (o.capped) scoreNote = `官方页面只展示 ${o.officialScoreText}；真实分来自报告接口的原始分数，这里不做取整。`;
+    if (o.capped) scoreNote = `官方报告将本场得分展示为 ${o.officialScoreText}。`;
     else if (o.rawScore === null) scoreNote = '报告接口没有返回本场分数。';
-    else scoreNote = `报告接口原始分为 ${rawScore(o.rawScore)}，本场未触发“超过 ${o.limitScore === null ? '上限分' : num(o.limitScore, 2)} 分展示为 +”的规则。`;
+    else scoreNote = `官方报告本场得分为 ${o.officialScoreText}。`;
     scoreBlock.appendChild(make('div', { class: 'fr-score-note', text: scoreNote }));
     const metrics = make('div', { class: 'fr-hero-metrics' });
     metrics.append(
@@ -936,11 +922,15 @@
 
   function render() {
     if (!state.open) {
-      if (rootEl) rootEl.hidden = true;
+      if (rootEl) {
+        rootEl.hidden = true;
+        rootEl.style.display = 'none';
+      }
       return;
     }
     ensureHost();
     rootEl.hidden = false;
+    rootEl.style.display = 'flex';
     const previousScroll = contentEl ? contentEl.scrollTop : 0;
     clear(rootEl);
     const sheet = make('div', { class: 'fr-sheet' });
@@ -984,6 +974,7 @@
     style.textContent = options.css || '';
     shadow.appendChild(style);
     rootEl = make('div', { class: 'fr-root', hidden: true });
+    rootEl.style.display = 'none';
     shadow.appendChild(rootEl);
     doc().body.appendChild(host);
     rootEl.addEventListener('click', handleRootClick);
@@ -1388,7 +1379,10 @@
     state.open = false;
     state.loading = false;
     if (state.toastTimer) { clearTimeout(state.toastTimer); state.toastTimer = null; }
-    if (rootEl) rootEl.hidden = true;
+    if (rootEl) {
+      rootEl.hidden = true;
+      rootEl.style.display = 'none';
+    }
     if (keydownDoc) { keydownDoc.removeEventListener('keydown', handleKeydown); keydownDoc = null; }
   }
 
@@ -1414,81 +1408,10 @@
     return task;
   }
 
-  function applyInlineEnhancement(report, key) {
-    const info = core.getScoreInfo(report);
-    const member = core.getMemberReportInfo(report);
-    const existing = doc().querySelector('[data-foxbili-review-inline]');
-    if (!info.capped && !member.available) { if (existing) existing.remove(); return true; }
-    const container = doc().querySelector('.score-info-container .my-info-score-container');
-    if (!container) return false;
-    const signature = `${key}|${info.capped ? info.score : ''}|${member.available ? member.url : ''}`;
-    if (existing && existing.parentElement === container && existing.getAttribute('data-foxbili-review-inline') === signature) return true;
-    if (existing) existing.remove();
-    const hostNode = doc().createElement('span');
-    hostNode.setAttribute('data-foxbili-review-inline', signature);
-    hostNode.style.cssText = 'display:inline-flex;align-items:center;vertical-align:middle;margin-left:10px';
-    container.appendChild(hostNode);
-    const inlineShadow = hostNode.attachShadow ? hostNode.attachShadow({ mode: 'open' }) : null;
-    if (!inlineShadow) return false;
-    const style = doc().createElement('style');
-    style.textContent = options.css || '';
-    const inner = make('div', { class: 'fr-score-enhance-inner' });
-    if (info.capped && info.score !== null) {
-      inner.appendChild(make('span', { class: 'fr-real-inline', 'data-fr-real-score': '', title: '来自官方报告接口的未封顶原始分' }, '真实分 ', make('b', { text: rawScore(info.score) })));
-    }
-    if (member.available) {
-      inner.appendChild(make('a', { class: 'fr-member-inline', href: member.url, target: '_blank', rel: 'noopener noreferrer', text: '会员模考报告 ↗' }));
-    }
-    inlineShadow.append(style, inner);
-    return true;
-  }
-
-  function enhanceCurrentPage(force) {
-    const location = doc().location;
-    const path = location && location.pathname || '';
-    if (!/\/ti\/exam\/solution\//.test(path)) {
-      const old = doc().querySelector('[data-foxbili-review-inline]');
-      if (old) old.remove();
-      return Promise.resolve(false);
-    }
-    const key = extractExerciseKey(location.href);
-    if (!key) return Promise.resolve(false);
-    return fetchReportCached(key, force).then((report) => {
-      const current = doc().location;
-      if (!current || !String(current.pathname || '').includes(`/ti/exam/solution/${key}`)) return false;
-      return applyInlineEnhancement(report, key);
-    }).catch(() => false);
-  }
-
-  function scheduleEnhance() {
-    if (enhanceDebounce) return;
-    enhanceDebounce = setTimeout(() => {
-      enhanceDebounce = null;
-      enhanceCurrentPage(false);
-    }, 260);
-  }
-
-  function startEnhance() {
-    if (enhanceObserver || enhanceTimer) return;
-    if (!doc() || !doc().documentElement) return;
-    if (typeof root.MutationObserver === 'function') {
-      enhanceObserver = new root.MutationObserver(scheduleEnhance);
-      enhanceObserver.observe(doc().body || doc().documentElement, { childList: true, subtree: true });
-    }
-    enhanceTimer = setInterval(() => enhanceCurrentPage(false), 2500);
-    enhanceCurrentPage(false);
-  }
-
-  function stopEnhance() {
-    if (enhanceObserver) { enhanceObserver.disconnect(); enhanceObserver = null; }
-    if (enhanceTimer) { clearInterval(enhanceTimer); enhanceTimer = null; }
-    if (enhanceDebounce) { clearTimeout(enhanceDebounce); enhanceDebounce = null; }
-  }
-
   return {
     configure, openReport, open: openReport, closeReport, close: closeReport, toggleReport, refreshReport,
     extractExerciseKey, buildRequestUrls, buildMetaUrl, buildMemberUrl, loadDataset, fetchReportOnly,
-    fetchReportCached, applyInlineEnhancement, enhanceCurrentPage, startEnhance, stopEnhance,
+    fetchReportCached,
     importRulesText, _state: state,
   };
 });

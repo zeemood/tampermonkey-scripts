@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         FoxBili助手
 // @namespace    local.foxbili.assistant
-// @version      0.9.41
-// @description  FoxBili助手：悬浮按钮、题目纯文本/图片复制与 AI 侧栏联动、隐藏解析视频、专注模式、划词查词（触屏选中后点按查词）、生词本、题目收藏、精简试卷打印与复盘报告
+// @version      0.9.42
+// @description  FoxBili助手：悬浮按钮、题目纯文本/图片复制与 AI 侧栏联动、隐藏解析视频、专注模式、划词查词（触屏选中后点按查词）、生词本、题目收藏、精简试卷打印、复盘报告、85+真实分解锁与会员模考报告入口
 // @updateURL    https://gh-proxy.org/https://raw.githubusercontent.com/zeemood/tampermonkey-scripts/main/fenbi/fenbi.foxbili-assistant.user.js
 // @downloadURL  https://gh-proxy.org/https://raw.githubusercontent.com/zeemood/tampermonkey-scripts/main/fenbi/fenbi.foxbili-assistant.user.js
 // @match        https://spa.fenbi.com/*
@@ -21,7 +21,8 @@
 // @require      https://gh-proxy.org/https://github.com/zeemood/tampermonkey-scripts/blob/main/fenbi/modules/print-layout.js?v=0.9.37
 // @require      https://gh-proxy.org/https://github.com/zeemood/tampermonkey-scripts/blob/main/fenbi/modules/focus-practice.js?v=0.9.37
 // @require      https://gh-proxy.org/https://github.com/zeemood/tampermonkey-scripts/blob/main/fenbi/modules/review-core.js?v=0.9.41
-// @require      https://gh-proxy.org/https://github.com/zeemood/tampermonkey-scripts/blob/main/fenbi/modules/review-report.js?v=0.9.41
+// @require      https://gh-proxy.org/https://github.com/zeemood/tampermonkey-scripts/blob/main/fenbi/modules/review-report.js?v=0.9.42
+// @require      https://gh-proxy.org/https://github.com/zeemood/tampermonkey-scripts/blob/main/fenbi/modules/exam-score-tools.js?v=0.9.42
 // @grant        GM_getValue
 // @grant        GM_setValue
 // @grant        GM_deleteValue
@@ -39,7 +40,8 @@
 // @resource     foxbiliPrintDocumentCss https://gh-proxy.org/https://github.com/zeemood/tampermonkey-scripts/blob/main/fenbi/styles/print-document.css
 // @resource     foxbiliQuestionSelectorCss https://gh-proxy.org/https://github.com/zeemood/tampermonkey-scripts/blob/main/fenbi/styles/question-selector.css
 // @resource     foxbiliFocusPracticeCss https://gh-proxy.org/https://github.com/zeemood/tampermonkey-scripts/blob/main/fenbi/styles/focus-practice.css?v=0.9.37
-// @resource     foxbiliReviewReportCss https://gh-proxy.org/https://github.com/zeemood/tampermonkey-scripts/blob/main/fenbi/styles/review-report.css?v=0.9.41
+// @resource     foxbiliReviewReportCss https://gh-proxy.org/https://github.com/zeemood/tampermonkey-scripts/blob/main/fenbi/styles/review-report.css?v=0.9.42
+// @resource     foxbiliExamScoreToolsCss https://gh-proxy.org/https://github.com/zeemood/tampermonkey-scripts/blob/main/fenbi/styles/exam-score-tools.css?v=0.9.42
 // @license      MIT
 // @noframes
 // ==/UserScript==
@@ -48,7 +50,7 @@
   'use strict';
 
   const HOST_ID = 'foxbili-assistant-host';
-  const VERSION = '0.9.41';
+  const VERSION = '0.9.42';
   const UPDATE_SCRIPT_URL = 'https://gh-proxy.org/https://raw.githubusercontent.com/zeemood/tampermonkey-scripts/main/fenbi/fenbi.foxbili-assistant.user.js';
   const LEGACY_BRAND = String.fromCharCode(101, 108, 105, 101, 110);
   const POS_KEY = 'fa-fab-position-v1';
@@ -73,6 +75,8 @@
   const QUESTION_SELECTOR_CSS_RESOURCE_NAME = 'foxbiliQuestionSelectorCss';
   const FOCUS_PRACTICE_CSS_RESOURCE_NAME = 'foxbiliFocusPracticeCss';
   const REVIEW_REPORT_CSS_RESOURCE_NAME = 'foxbiliReviewReportCss';
+  const EXAM_SCORE_TOOLS_CSS_RESOURCE_NAME = 'foxbiliExamScoreToolsCss';
+  const EXAM_SCORE_UNLOCK_SETTING_KEY = 'fa.feature.score-unlock';
 
   function migrateStorageKeys(storage) {
     if (!storage) return;
@@ -220,6 +224,28 @@
     }
   }
 
+  function examScoreUnlockEnabled() {
+    const module = moduleApi('examScoreTools');
+    if (module && typeof module.isEnabled === 'function') return !!module.isEnabled();
+    try {
+      const value = GM_getValue(EXAM_SCORE_UNLOCK_SETTING_KEY, true);
+      return !(value === false || value === 'false' || value === 0 || value === '0');
+    } catch (err) {
+      return true;
+    }
+  }
+
+  function setExamScoreUnlockEnabled(enabled) {
+    const module = moduleApi('examScoreTools');
+    if (module && typeof module.setEnabled === 'function') {
+      module.setEnabled(!!enabled);
+      return;
+    }
+    try {
+      GM_setValue(EXAM_SCORE_UNLOCK_SETTING_KEY, !!enabled);
+    } catch (err) { /* 存储不可用时仅在当前页面生效 */ }
+  }
+
   function isHoverDictEnabled() {
     try {
       const value = GM_getValue(HOVER_DICT_SETTING_KEY, true);
@@ -269,6 +295,7 @@
   let suppressClick = false;
   let suppressClickTimer = 0;
   let snapTimer = 0;
+  let memberReportUnsubscribe = null;
 
   function viewport() {
     return {
@@ -354,12 +381,25 @@
     panel.style.transformOrigin = origin;
   }
 
+  function updateMemberReportAction() {
+    if (!panel) return;
+    const button = panel.querySelector('[data-action="member-report"]');
+    if (!button) return;
+    const module = moduleApi('examScoreTools');
+    const url = module && typeof module.getMemberReportUrl === 'function' ? module.getMemberReportUrl() : null;
+    const available = !!url;
+    button.disabled = !available;
+    button.setAttribute('aria-disabled', String(!available));
+    button.title = available ? '打开本场会员模考报告' : '当前页面没有会员模考报告链接';
+  }
+
   function openPanel() {
     if (panelOpen || !root || !fab) return;
     panelOpen = true;
     const copyEnabled = isTiCopierEnabled();
     const dictEnabled = isHoverDictEnabled();
     const videoHiderEnabled = isSolutionVideoHiderEnabled();
+    const scoreUnlockEnabled = examScoreUnlockEnabled();
 
     panel = document.createElement('section');
     panel.id = 'fa-panel';
@@ -388,6 +428,10 @@
             <span class="fa-feature-name">隐藏解析视频</span>
             <button class="fa-switch" type="button" role="switch" data-feature="solution-video-hider" aria-label="隐藏解析视频" aria-checked="${videoHiderEnabled}"><span class="fa-switch-thumb" aria-hidden="true"></span></button>
           </div>
+          <div class="fa-feature-row">
+            <span class="fa-feature-name">解锁85+分数</span>
+            <button class="fa-switch" type="button" role="switch" data-feature="score-unlock" aria-label="解锁85+分数" aria-checked="${scoreUnlockEnabled}"><span class="fa-switch-thumb" aria-hidden="true"></span></button>
+          </div>
           <button class="fa-feature-row fa-action" type="button" data-action="wordbook">
             <span class="fa-feature-name">生词本</span>
             <span class="fa-chevron" aria-hidden="true">›</span>
@@ -398,6 +442,10 @@
           </button>
           <button class="fa-feature-row fa-action" type="button" data-action="review-report">
             <span class="fa-feature-name">复盘报告</span>
+            <span class="fa-chevron" aria-hidden="true">›</span>
+          </button>
+          <button class="fa-feature-row fa-action" type="button" data-action="member-report">
+            <span class="fa-feature-name">会员模考报告</span>
             <span class="fa-chevron" aria-hidden="true">›</span>
           </button>
           <button class="fa-feature-row fa-action" type="button" data-action="focus-practice">
@@ -435,6 +483,8 @@
         } else if (switchEl.getAttribute('data-feature') === 'solution-video-hider') {
           saveSolutionVideoHiderEnabled(next);
           syncSolutionVideoHider(next);
+        } else if (switchEl.getAttribute('data-feature') === 'score-unlock') {
+          setExamScoreUnlockEnabled(next);
         }
       });
     });
@@ -458,6 +508,11 @@
       closePanel();
       if (module && typeof module.open === 'function') module.open();
     });
+    panel.querySelector('[data-action="member-report"]').addEventListener('click', () => {
+      const module = moduleApi('examScoreTools');
+      if (!module || typeof module.openMemberReport !== 'function') return;
+      if (module.openMemberReport()) closePanel();
+    });
     panel.querySelector('[data-action="focus-practice"]').addEventListener('click', () => {
       const module = moduleApi('focusPractice');
       closePanel();
@@ -474,6 +529,11 @@
     });
 
     root.appendChild(panel);
+    updateMemberReportAction();
+    const scoreTools = moduleApi('examScoreTools');
+    if (scoreTools && typeof scoreTools.subscribe === 'function') {
+      memberReportUnsubscribe = scoreTools.subscribe(updateMemberReportAction);
+    }
     layoutPanel();
     void panel.offsetWidth;
     panel.classList.add('open');
@@ -485,6 +545,10 @@
   function closePanel() {
     if (!panelOpen) return;
     panelOpen = false;
+    if (memberReportUnsubscribe) {
+      memberReportUnsubscribe();
+      memberReportUnsubscribe = null;
+    }
     const oldPanel = panel;
     panel = null;
     fab.classList.remove('open');
@@ -655,7 +719,11 @@
     const reviewReport = moduleApi('reviewReport');
     if (reviewReport && typeof reviewReport.configure === 'function') {
       reviewReport.configure({ css: GM_getResourceText(REVIEW_REPORT_CSS_RESOURCE_NAME) || '' });
-      if (typeof reviewReport.startEnhance === 'function') reviewReport.startEnhance();
+    }
+    const examScoreTools = moduleApi('examScoreTools');
+    if (examScoreTools && typeof examScoreTools.configure === 'function') {
+      examScoreTools.configure({ css: GM_getResourceText(EXAM_SCORE_TOOLS_CSS_RESOURCE_NAME) || '' });
+      if (typeof examScoreTools.start === 'function') examScoreTools.start();
     }
     syncTiCopier(isTiCopierEnabled());
     syncHoverDict(isHoverDictEnabled());

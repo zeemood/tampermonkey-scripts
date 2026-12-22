@@ -368,6 +368,15 @@
 .fa-action:hover,
 .fa-action:hover .fa-chevron { color: #00a36c; }
 
+.fa-action:disabled,
+.fa-action:disabled .fa-chevron {
+  color: #b7c0c9;
+  cursor: not-allowed;
+}
+
+.fa-action:disabled:hover,
+.fa-action:disabled:hover .fa-chevron { color: #b7c0c9; }
+
 .fa-chevron {
   flex: none;
   color: #98a2ad;

@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         FoxBili助手
 // @namespace    local.foxbili.assistant
-// @version      0.9.51
+// @version      0.9.52
 // @description  FoxBili助手：悬浮按钮、题目纯文本/图片复制与 AI 侧栏联动、隐藏解析视频、专注模式、划词查词（触屏选中后点按查词）、生词本、题目收藏、精简试卷打印、复盘报告、85+真实分解锁与会员模考报告入口
 // @updateURL    https://gh-proxy.org/https://raw.githubusercontent.com/zeemood/tampermonkey-scripts/main/fenbi/fenbi.foxbili-assistant.user.js
 // @downloadURL  https://gh-proxy.org/https://raw.githubusercontent.com/zeemood/tampermonkey-scripts/main/fenbi/fenbi.foxbili-assistant.user.js
@@ -50,7 +50,7 @@
   'use strict';
 
   const HOST_ID = 'foxbili-assistant-host';
-  const VERSION = '0.9.51';
+  const VERSION = '0.9.52';
   const UPDATE_SCRIPT_URL = 'https://gh-proxy.org/https://raw.githubusercontent.com/zeemood/tampermonkey-scripts/main/fenbi/fenbi.foxbili-assistant.user.js';
   const LEGACY_BRAND = String.fromCharCode(101, 108, 105, 101, 110);
   const POS_KEY = 'fa-fab-position-v1';
@@ -76,8 +76,6 @@
   const FOCUS_PRACTICE_CSS_RESOURCE_NAME = 'foxbiliFocusPracticeCss';
   const REVIEW_REPORT_CSS_RESOURCE_NAME = 'foxbiliReviewReportCss';
   const EXAM_SCORE_UNLOCK_SETTING_KEY = 'fa.feature.score-unlock';
-  const EXAM_SCORE_RECOVERY_KEY = 'fa.score-source-recovery-v1';
-  const DEPOT_SCORE_REQUEST_RE = /\/api\/xingce\/jams\/(?:[^/]+\/member\/report\/simple|member\/report\/positionrank)(?:[?#]|$)/;
 
   function migrateStorageKeys(storage) {
     if (!storage) return;
@@ -284,68 +282,6 @@
 
   // 在其余 UI 初始化之前尽早接管分数接口。
   bootstrapExamScoreSource();
-
-  function clearExamScoreRecoveryGuard() {
-    try { sessionStorage.removeItem(EXAM_SCORE_RECOVERY_KEY); } catch (err) { /* 忽略不可用的会话存储 */ }
-  }
-
-  function clearExamScoreRefreshMarker() {
-    try {
-      const pageWindow = typeof unsafeWindow !== 'undefined' ? unsafeWindow : window;
-      const href = pageWindow.location && pageWindow.location.href;
-      if (typeof href !== 'string' || href.indexOf('_fa_score_refresh=') < 0) return;
-      const url = new URL(href);
-      if (!url.searchParams.has('_fa_score_refresh')) return;
-      url.searchParams.delete('_fa_score_refresh');
-      if (pageWindow.history && typeof pageWindow.history.replaceState === 'function') {
-        pageWindow.history.replaceState(pageWindow.history.state, '', url.toString());
-      }
-    } catch (err) { /* 清理失败只影响地址栏，不影响真实分数 */ }
-  }
-
-  // 轻量前置脚本通常已在首屏前完成接管；若两个源都还没观察过报告请求，
-  // 仅在确认报告请求已经发出时做有限次缓存刷新，作为旧环境或加载异常时的兜底。
-  function recoverDepotScoreSource(attempt) {
-    clearExamScoreRefreshMarker();
-    const tools = moduleApi('examScoreTools');
-    if (!tools || typeof tools.isEnabled !== 'function' || !tools.isEnabled()) {
-      clearExamScoreRecoveryGuard();
-      return;
-    }
-    let stats = null;
-    let earlyStats = null;
-    let earlyInstalled = false;
-    try {
-      if (typeof tools.getSourceStats === 'function') stats = tools.getSourceStats();
-      const pageWindow = typeof unsafeWindow !== 'undefined' ? unsafeWindow : window;
-      if (pageWindow.__foxbiliScoreEarly && pageWindow.__foxbiliScoreEarly.stats) {
-        earlyStats = pageWindow.__foxbiliScoreEarly.stats;
-        earlyInstalled = !!pageWindow.__foxbiliScoreEarly.installed;
-      }
-    } catch (err) { /* 无法读取统计时不做恢复 */ }
-    if (!((stats && stats.installed) || earlyInstalled)) return;
-    if ((stats && stats.observed > 0) || (earlyStats && earlyStats.observed > 0)) {
-      clearExamScoreRecoveryGuard();
-      return;
-    }
-    let requested = false;
-    try {
-      const pageWindow = typeof unsafeWindow !== 'undefined' ? unsafeWindow : window;
-      const entries = (pageWindow.performance || performance).getEntriesByType('resource') || [];
-      requested = entries.some((entry) => DEPOT_SCORE_REQUEST_RE.test(entry.name || ''));
-    } catch (err) { /* 无法查看资源时序时不自动刷新 */ }
-    if (!requested) {
-      if ((attempt || 0) < 40) setTimeout(() => recoverDepotScoreSource((attempt || 0) + 1), 100);
-      return;
-    }
-    try {
-      const tries = Number(sessionStorage.getItem(EXAM_SCORE_RECOVERY_KEY)) || 0;
-      if (tries >= 3) return;
-      sessionStorage.setItem(EXAM_SCORE_RECOVERY_KEY, String(tries + 1));
-    } catch (err) { return; }
-    console.warn('[FoxBili助手] 分数接口接管晚于首个报告请求，自动刷新以应用真实分数');
-    tools.reloadPage({ cacheBust: true });
-  }
 
   function isHoverDictEnabled() {
     try {
@@ -831,10 +767,8 @@
 
   function boot() {
     try {
-      if (new URL(location.href).hostname.toLowerCase() === 'depot.fenbi.com') {
-        recoverDepotScoreSource(0);
-        return;
-      }
+      // 官方模考报告由轻量前置脚本独立处理；这里不挂助手 UI，也不循环刷新页面。
+      if (new URL(location.href).hostname.toLowerCase() === 'depot.fenbi.com') return;
     } catch (err) { /* 无法解析地址时仍按普通页面启动 */ }
     if (!document.body) {
       setTimeout(boot, 100);

@@ -28,6 +28,7 @@
   let timer = null;
   let sourceCleanup = null;
   let sourceWindow = null;
+  const sourceStats = { observed: 0, transformed: 0 };
 
   function doc() { return root.document; }
 
@@ -365,6 +366,12 @@
     const originalResponseGet = responseDesc.get;
     const urls = new WeakMap();
     const objectCache = new WeakMap();
+    const observedRequests = new WeakSet();
+    function observe(request) {
+      if (observedRequests.has(request)) return;
+      observedRequests.add(request);
+      sourceStats.observed += 1;
+    }
     const trackedOpen = function open() {
       try { urls.set(this, normalizeRequestUrl(arguments[1])); } catch (err) { /* ignore exotic bindings */ }
       return originalOpen.apply(this, arguments);
@@ -372,12 +379,20 @@
     const textGetter = function responseText() {
       const raw = originalTextGet.call(this);
       const url = urls.get(this);
-      return url && shouldUnlock() ? transformResponseText(url, raw) : raw;
+      if (!url || !shouldUnlock()) return raw;
+      observe(this);
+      const next = transformResponseText(url, raw);
+      if (next !== raw) sourceStats.transformed += 1;
+      return next;
     };
     const responseGetter = function response() {
       const raw = originalResponseGet.call(this);
       const url = urls.get(this);
-      return url && shouldUnlock() ? transformResponseValue(url, raw, objectCache) : raw;
+      if (!url || !shouldUnlock()) return raw;
+      observe(this);
+      const next = transformResponseValue(url, raw, objectCache);
+      if (next !== raw) sourceStats.transformed += 1;
+      return next;
     };
     let cleaned = false;
     function cleanup() {
@@ -413,7 +428,9 @@
         try { copy = response.clone(); } catch (err) { return response; }
         return Promise.resolve(copy.text()).then((text) => {
           if (!shouldUnlock()) return response;
+          sourceStats.observed += 1;
           const next = transformResponseText(url, text);
+          if (next !== text) sourceStats.transformed += 1;
           if (next === text) return response;
           return new ResponseCtor(next, {
             status: response.status, statusText: response.statusText, headers: response.headers,
@@ -436,6 +453,8 @@
     if (sourceCleanup) sourceCleanup();
     sourceCleanup = null;
     sourceWindow = null;
+    sourceStats.observed = 0;
+    sourceStats.transformed = 0;
   }
 
   function installSourceUnlock(pageWindow, enabled) {
@@ -443,6 +462,8 @@
     if (enabled !== undefined) state.enabled = normalizeEnabled(enabled);
     if (sourceCleanup && sourceWindow === pageWindow) return true;
     uninstallSourceUnlock();
+    sourceStats.observed = 0;
+    sourceStats.transformed = 0;
     const cleanups = [];
     const xhrCleanup = installXhrHook(pageWindow, () => state.enabled);
     if (xhrCleanup) cleanups.push(xhrCleanup);
@@ -458,6 +479,7 @@
     configure, start, stop, refresh, setEnabled, isEnabled: () => state.enabled,
     subscribe, onChange: subscribe, getMemberReportUrl, openMemberReport, buildReportUrl,
     installSourceUnlock, uninstallSourceUnlock, transformResponseText, reloadPage,
+    getSourceStats: () => ({ installed: !!sourceCleanup, observed: sourceStats.observed, transformed: sourceStats.transformed }),
     rawScore, _state: state,
   };
 });

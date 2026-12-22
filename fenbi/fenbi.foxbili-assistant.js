@@ -1,8 +1,10 @@
 // ==UserScript==
 // @name         FoxBili助手
 // @namespace    local.foxbili.assistant
-// @version      0.9.38
+// @version      0.9.39
 // @description  FoxBili助手：悬浮按钮、题目纯文本/图片复制与 AI 侧栏联动、隐藏解析视频、专注模式、划词查词（触屏选中后点按查词）、生词本、题目收藏与精简试卷打印
+// @updateURL    https://gh-proxy.org/https://raw.githubusercontent.com/zeemood/tampermonkey-scripts/main/fenbi/fenbi.foxbili-assistant.js
+// @downloadURL  https://gh-proxy.org/https://raw.githubusercontent.com/zeemood/tampermonkey-scripts/main/fenbi/fenbi.foxbili-assistant.js
 // @match        https://spa.fenbi.com/*
 // @match        https://www.fenbi.com/spa/tiku/*
 // @run-at       document-idle
@@ -43,7 +45,8 @@
   'use strict';
 
   const HOST_ID = 'foxbili-assistant-host';
-const VERSION = '0.9.38';
+  const VERSION = '0.9.39';
+  const UPDATE_SCRIPT_URL = 'https://gh-proxy.org/https://raw.githubusercontent.com/zeemood/tampermonkey-scripts/main/fenbi/fenbi.foxbili-assistant.js';
   const LEGACY_BRAND = String.fromCharCode(101, 108, 105, 101, 110);
   const POS_KEY = 'fa-fab-position-v1';
   const FAB_SIZE = 56;
@@ -401,6 +404,10 @@ const VERSION = '0.9.38';
             <span class="fa-feature-name">WebDAV设置</span>
             <span class="fa-chevron" aria-hidden="true">›</span>
           </button>
+          <button class="fa-feature-row fa-action" type="button" data-action="update" aria-label="检查更新（在新窗口打开脚本链接）">
+            <span class="fa-feature-name">检查更新</span>
+            <span class="fa-chevron" aria-hidden="true">↗</span>
+          </button>
         </div>
       </div>
     `;
@@ -447,6 +454,10 @@ const VERSION = '0.9.38';
       const module = moduleApi('webdav');
       closePanel();
       if (module && typeof module.openSettings === 'function') module.openSettings();
+    });
+    panel.querySelector('[data-action="update"]').addEventListener('click', () => {
+      closePanel();
+      window.open(UPDATE_SCRIPT_URL, '_blank', 'noopener,noreferrer');
     });
 
     root.appendChild(panel);

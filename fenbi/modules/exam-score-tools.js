@@ -12,8 +12,10 @@
   'use strict';
 
   const STORAGE_KEY = 'fa.feature.score-unlock';
-  const INLINE_ATTR = 'data-foxbili-score-unlock';
-  const options = { css: '', fetch: null, storage: null };
+  const SPA_REPORT_RE = /\/combine\/exercise\/getReport(?:[?#]|$)/;
+  const DEPOT_SIMPLE_RE = /\/api\/xingce\/jams\/[^/?#]+\/member\/report\/simple(?:[?#]|$)/;
+  const DEPOT_RANK_RE = /\/api\/xingce\/jams\/member\/report\/positionrank(?:[?#]|$)/;
+  const options = { fetch: null, storage: null };
   const state = {
     enabled: true, loading: false, error: null, key: null,
     scoreInfo: null, memberUrl: null,
@@ -22,12 +24,10 @@
   const reportCache = new Map();
   const pendingReports = new Map();
   const failedAt = new Map();
-  const highestPatches = new Map();
   let loadToken = 0;
-  let observer = null;
   let timer = null;
-  let debounce = null;
-  let inlineHost = null;
+  let sourceCleanup = null;
+  let sourceWindow = null;
 
   function doc() { return root.document; }
 
@@ -37,25 +37,6 @@
       if (name in root && root[name]) return root[name];
     } catch (err) { /* ignore */ }
     return null;
-  }
-
-  function make(tag, attrs, ...children) {
-    const node = doc().createElement(tag);
-    if (attrs) {
-      for (const key of Object.keys(attrs)) {
-        const value = attrs[key];
-        if (value === null || value === undefined || value === false) continue;
-        if (key === 'class') node.className = value;
-        else if (key === 'text') node.textContent = value;
-        else if (key === 'title') node.title = value;
-        else node.setAttribute(key, value === true ? '' : String(value));
-      }
-    }
-    for (const child of children.flat()) {
-      if (child === null || child === undefined || child === false) continue;
-      node.appendChild(typeof child === 'object' ? child : doc().createTextNode(String(child)));
-    }
-    return node;
   }
 
   function normalizeEnabled(value) {
@@ -160,92 +141,6 @@
     return task;
   }
 
-  function clearOwnScore() {
-    if (inlineHost && inlineHost.parentNode) inlineHost.remove();
-    inlineHost = null;
-    const document = doc();
-    if (!document || typeof document.querySelectorAll !== 'function') return;
-    document.querySelectorAll(`[${INLINE_ATTR}]`).forEach((node) => node.remove());
-  }
-
-  function restoreHighest() {
-    for (const [node, original] of highestPatches.entries()) {
-      try {
-        node.nodeValue = original.nodeValue;
-        if (original.parent && original.parent.getAttribute('data-foxbili-real-score') === 'highest') {
-          original.parent.removeAttribute('data-foxbili-real-score');
-        }
-      } catch (err) { /* a repainted node is already gone */ }
-    }
-    highestPatches.clear();
-  }
-
-  function removeInline() {
-    clearOwnScore();
-    restoreHighest();
-  }
-
-  function renderInline() {
-    const info = state.scoreInfo;
-    if (!state.enabled || !state.key || !info || !info.capped || info.score === null) {
-      clearOwnScore();
-      return true;
-    }
-    const container = doc().querySelector('.score-info-container .my-info-score-container');
-    if (!container) return false;
-    const signature = `${state.key}|${info.score}`;
-    if (inlineHost && inlineHost.parentElement === container && inlineHost.getAttribute(INLINE_ATTR) === signature) return true;
-    clearOwnScore();
-    const host = doc().createElement('span');
-    host.setAttribute(INLINE_ATTR, signature);
-    host.style.cssText = 'display:inline-flex;align-items:center;vertical-align:middle;margin-left:10px';
-    container.appendChild(host);
-    const shadow = host.attachShadow ? host.attachShadow({ mode: 'open' }) : null;
-    if (!shadow) { host.remove(); return false; }
-    const style = doc().createElement('style');
-    style.textContent = options.css || '';
-    const inner = make('div', { class: 'est-score-inner' });
-    inner.appendChild(make('span', {
-      class: 'est-real-inline', 'data-foxbili-real-score': true, title: '来自官方报告接口的未封顶原始分',
-    }, '真实分 ', make('b', { text: rawScore(info.score) })));
-    shadow.append(style, inner);
-    inlineHost = host;
-    return true;
-  }
-
-  function renderHighest() {
-    const info = state.scoreInfo;
-    const document = doc();
-    if (!state.enabled || !document || !info || info.highest === null || info.highest === undefined
-      || info.limitScore === null || info.limitScore === undefined || !(info.highest > info.limitScore)) {
-      restoreHighest();
-      return true;
-    }
-    const official = `${rawScore(info.limitScore)}+`;
-    const real = rawScore(info.highest);
-    let found = false;
-    const items = document.querySelectorAll('.total-info-content-item');
-    for (const item of items) {
-      const name = item.querySelector('.total-info-content-left-name');
-      const value = item.querySelector('.total-info-content-left-text');
-      if (!name || !value || name.textContent.trim() !== '最高分') continue;
-      const text = value.textContent.trim();
-      if (text === real && value.getAttribute('data-foxbili-real-score') === 'highest') { found = true; continue; }
-      if (text !== official) continue;
-      let textNode = null;
-      for (const node of value.childNodes) {
-        if (node.nodeType === 3 && node.nodeValue.includes(official)) { textNode = node; break; }
-      }
-      if (!textNode) continue;
-      highestPatches.set(textNode, { nodeValue: textNode.nodeValue, parent: value });
-      textNode.nodeValue = textNode.nodeValue.replace(official, real);
-      value.setAttribute('data-foxbili-real-score', 'highest');
-      found = true;
-    }
-    for (const node of highestPatches.keys()) if (!node.parentNode) highestPatches.delete(node);
-    return found;
-  }
-
   function snapshot() {
     return {
       enabled: state.enabled,
@@ -261,7 +156,7 @@
     if (!listeners.size) return;
     const value = snapshot();
     listeners.forEach((listener) => {
-      try { listener(value); } catch (err) { /* a broken menu listener must not stop score rendering */ }
+      try { listener(value); } catch (err) { /* a broken menu listener must not stop score state updates */ }
     });
   }
 
@@ -279,8 +174,6 @@
     state.memberUrl = member.available ? member.url : null;
     state.error = null;
     state.loading = false;
-    renderInline();
-    renderHighest();
     emit();
   }
 
@@ -294,7 +187,6 @@
       state.key = null;
       state.scoreInfo = null;
       state.memberUrl = null;
-      removeInline();
       emit();
       return Promise.resolve(false);
     }
@@ -311,49 +203,31 @@
         state.key = null;
         state.scoreInfo = null;
         state.memberUrl = null;
-        removeInline();
       }
       emit();
       return false;
     });
   }
 
-  function scheduleRefresh() {
-    if (debounce) return;
-    debounce = setTimeout(() => {
-      debounce = null;
-      refresh(false);
-    }, 260);
-  }
-
   function start() {
-    if (observer || timer) {
+    if (timer) {
       refresh(false);
       return;
     }
     const document = doc();
-    if (!document || !document.documentElement) return;
-    const view = document.defaultView || root;
-    if (typeof view.MutationObserver === 'function') {
-      observer = new view.MutationObserver(scheduleRefresh);
-      observer.observe(document.body || document.documentElement, { childList: true, subtree: true });
-    }
+    if (!document) return;
     timer = setInterval(() => { refresh(false); }, 2500);
     refresh(false);
   }
 
   function stop() {
     loadToken += 1;
-    if (observer) { observer.disconnect(); observer = null; }
     if (timer) { clearInterval(timer); timer = null; }
-    if (debounce) { clearTimeout(debounce); debounce = null; }
     state.loading = false;
-    removeInline();
   }
 
   function configure(opts) {
     opts = opts || {};
-    if (Object.prototype.hasOwnProperty.call(opts, 'css')) options.css = String(opts.css || '');
     if (Object.prototype.hasOwnProperty.call(opts, 'fetch')) options.fetch = typeof opts.fetch === 'function' ? opts.fetch : null;
     if (Object.prototype.hasOwnProperty.call(opts, 'storage')) options.storage = opts.storage || null;
     stop();
@@ -371,10 +245,21 @@
   function setEnabled(enabled) {
     state.enabled = !!enabled;
     storageSet(STORAGE_KEY, state.enabled);
-    renderInline();
-    renderHighest();
     emit();
     return state.enabled;
+  }
+
+  function reloadPage() {
+    const views = [sourceWindow, doc() && doc().defaultView, root];
+    for (const page of views) {
+      try {
+        if (page && page.location && typeof page.location.reload === 'function') {
+          page.location.reload();
+          return true;
+        }
+      } catch (err) { /* try the next window façade; reload may be denied by a test or a detached window */ }
+    }
+    return false;
   }
 
   function getMemberReportUrl() {
@@ -394,8 +279,185 @@
     }
   }
 
+  function normalizeRequestUrl(value) {
+    if (typeof value === 'string') return value;
+    if (value && typeof value === 'object') {
+      if (typeof value.url === 'string') return value.url;
+      try { return String(value); } catch (err) { return ''; }
+    }
+    return '';
+  }
+
+  function isTargetUrl(url) {
+    return typeof url === 'string' && (SPA_REPORT_RE.test(url) || DEPOT_SIMPLE_RE.test(url) || DEPOT_RANK_RE.test(url));
+  }
+
+  function unlockPayload(url, payload) {
+    if (!payload || typeof payload !== 'object') return false;
+    let changed = false;
+    if (SPA_REPORT_RE.test(url)) {
+      for (const shell of [payload.data, payload]) {
+        if (!shell || !Array.isArray(shell.subReports)) continue;
+        for (const entry of shell.subReports) {
+          if (entry && entry.type === 0 && entry.basicType === 2
+            && entry.limitScore !== null && entry.limitScore !== undefined) {
+            entry.limitScore = null;
+            changed = true;
+          }
+        }
+      }
+      return changed;
+    }
+    if (DEPOT_SIMPLE_RE.test(url) || DEPOT_RANK_RE.test(url)) {
+      for (const shell of [payload.data, payload]) {
+        if (!shell || typeof shell !== 'object' || Array.isArray(shell)) continue;
+        if (shell.limitScore !== null && shell.limitScore !== undefined) {
+          shell.limitScore = null;
+          changed = true;
+        }
+      }
+    }
+    return changed;
+  }
+
+  // Runs before the official renderer sees an API response: removing limitScore
+  // makes the site's own score/rank formatting show the uncapped numbers.
+  function transformResponseText(url, text) {
+    if (!isTargetUrl(url) || typeof text !== 'string' || !text) return text;
+    let payload;
+    try { payload = JSON.parse(text); } catch (err) { return text; }
+    return unlockPayload(url, payload) ? JSON.stringify(payload) : text;
+  }
+
+  function transformResponseValue(url, value, objectCache) {
+    if (typeof value === 'string') return transformResponseText(url, value);
+    if (!value || typeof value !== 'object' || !isTargetUrl(url)) return value;
+    const cached = objectCache.get(value);
+    if (cached && cached.url === url) return cached.value;
+    let copy;
+    try { copy = JSON.parse(JSON.stringify(value)); } catch (err) { return value; }
+    const result = unlockPayload(url, copy) ? copy : value;
+    objectCache.set(value, { url, value: result });
+    return result;
+  }
+
+  function findDescriptor(proto, name) {
+    let current = proto;
+    while (current) {
+      const descriptor = Object.getOwnPropertyDescriptor(current, name);
+      if (descriptor) return descriptor;
+      current = Object.getPrototypeOf(current);
+    }
+    return null;
+  }
+
+  function installXhrHook(pageWindow, shouldUnlock) {
+    const XHR = pageWindow.XMLHttpRequest;
+    const proto = XHR && XHR.prototype;
+    if (!proto || typeof proto.open !== 'function') return null;
+    const textDesc = findDescriptor(proto, 'responseText');
+    const responseDesc = findDescriptor(proto, 'response');
+    if (!textDesc || typeof textDesc.get !== 'function' || !textDesc.configurable
+      || !responseDesc || typeof responseDesc.get !== 'function' || !responseDesc.configurable) return null;
+    const openDesc = findDescriptor(proto, 'open');
+    const originalOpen = proto.open;
+    const originalTextGet = textDesc.get;
+    const originalResponseGet = responseDesc.get;
+    const urls = new WeakMap();
+    const objectCache = new WeakMap();
+    const trackedOpen = function open() {
+      try { urls.set(this, normalizeRequestUrl(arguments[1])); } catch (err) { /* ignore exotic bindings */ }
+      return originalOpen.apply(this, arguments);
+    };
+    const textGetter = function responseText() {
+      const raw = originalTextGet.call(this);
+      const url = urls.get(this);
+      return url && shouldUnlock() ? transformResponseText(url, raw) : raw;
+    };
+    const responseGetter = function response() {
+      const raw = originalResponseGet.call(this);
+      const url = urls.get(this);
+      return url && shouldUnlock() ? transformResponseValue(url, raw, objectCache) : raw;
+    };
+    let cleaned = false;
+    function cleanup() {
+      if (cleaned) return;
+      cleaned = true;
+      try { if (openDesc) Object.defineProperty(proto, 'open', openDesc); else proto.open = originalOpen; } catch (err) { /* best effort */ }
+      try { Object.defineProperty(proto, 'responseText', textDesc); } catch (err) { /* best effort */ }
+      try { Object.defineProperty(proto, 'response', responseDesc); } catch (err) { /* best effort */ }
+    }
+    try {
+      if (openDesc) Object.defineProperty(proto, 'open', Object.assign({}, openDesc, { value: trackedOpen }));
+      else proto.open = trackedOpen;
+      Object.defineProperty(proto, 'responseText', Object.assign({}, textDesc, { get: textGetter }));
+      Object.defineProperty(proto, 'response', Object.assign({}, responseDesc, { get: responseGetter }));
+    } catch (err) {
+      cleanup();
+      return null;
+    }
+    return cleanup;
+  }
+
+  function installFetchHook(pageWindow, shouldUnlock) {
+    const originalFetch = pageWindow.fetch;
+    const ResponseCtor = pageWindow.Response;
+    if (typeof originalFetch !== 'function' || typeof ResponseCtor !== 'function') return null;
+    const wrappedFetch = function fetch(input) {
+      const url = normalizeRequestUrl(input);
+      const pending = originalFetch.apply(this, arguments);
+      if (!isTargetUrl(url)) return pending;
+      return Promise.resolve(pending).then((response) => {
+        if (!shouldUnlock() || !response || typeof response.clone !== 'function') return response;
+        let copy;
+        try { copy = response.clone(); } catch (err) { return response; }
+        return Promise.resolve(copy.text()).then((text) => {
+          if (!shouldUnlock()) return response;
+          const next = transformResponseText(url, text);
+          if (next === text) return response;
+          return new ResponseCtor(next, {
+            status: response.status, statusText: response.statusText, headers: response.headers,
+          });
+        }).catch(() => response);
+      });
+    };
+    try {
+      pageWindow.fetch = wrappedFetch;
+    } catch (err) {
+      return null;
+    }
+    if (pageWindow.fetch !== wrappedFetch) return null;
+    return function cleanup() {
+      try { pageWindow.fetch = originalFetch; } catch (err) { /* best effort */ }
+    };
+  }
+
+  function uninstallSourceUnlock() {
+    if (sourceCleanup) sourceCleanup();
+    sourceCleanup = null;
+    sourceWindow = null;
+  }
+
+  function installSourceUnlock(pageWindow, enabled) {
+    if (!pageWindow || (typeof pageWindow !== 'object' && typeof pageWindow !== 'function')) return false;
+    if (enabled !== undefined) state.enabled = normalizeEnabled(enabled);
+    if (sourceCleanup && sourceWindow === pageWindow) return true;
+    uninstallSourceUnlock();
+    const cleanups = [];
+    const xhrCleanup = installXhrHook(pageWindow, () => state.enabled);
+    if (xhrCleanup) cleanups.push(xhrCleanup);
+    const fetchCleanup = installFetchHook(pageWindow, () => state.enabled);
+    if (fetchCleanup) cleanups.push(fetchCleanup);
+    if (!cleanups.length) return false;
+    sourceWindow = pageWindow;
+    sourceCleanup = () => { for (const cleanup of cleanups.reverse()) cleanup(); };
+    return true;
+  }
+
   return {
     configure, start, stop, refresh, setEnabled, isEnabled: () => state.enabled,
-    subscribe, onChange: subscribe, getMemberReportUrl, openMemberReport, buildReportUrl, _state: state,
+    subscribe, onChange: subscribe, getMemberReportUrl, openMemberReport, buildReportUrl,
+    installSourceUnlock, uninstallSourceUnlock, transformResponseText, reloadPage,
+    rawScore, _state: state,
   };
 });

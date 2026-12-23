@@ -388,6 +388,42 @@
   line-height: 1;
 }
 
+.fa-feature-trailing {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: auto;
+}
+
+.fa-update-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: #e6f8f0;
+  color: #00845c;
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 1.5;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.fa-update-badge::before {
+  content: "";
+  flex: none;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: #00b578;
+}
+
+.fa-update-badge[hidden] { display: none; }
+
+.fa-action:hover .fa-update-badge { background: #d6f3e7; }
+
 .fa-switch {
   flex: none;
   margin: 0;

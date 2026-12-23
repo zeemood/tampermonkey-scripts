@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         FoxBili助手
 // @namespace    local.foxbili.assistant
-// @version      0.9.68
+// @version      0.9.69
 // @description  FoxBili助手：悬浮按钮、题目纯文本/图片复制与 AI 侧栏联动、隐藏解析视频、专注模式、划词查词（触屏选中后点按查词）、生词本、题目收藏、精简试卷打印、复盘报告、会员模考报告入口
 // @updateURL    https://v4.gh-proxy.org/https://github.com/zeemood/tampermonkey-scripts/blob/main/fenbi/fenbi.foxbili-assistant.user.js
 // @downloadURL  https://v4.gh-proxy.org/https://github.com/zeemood/tampermonkey-scripts/blob/main/fenbi/fenbi.foxbili-assistant.user.js
@@ -35,7 +35,7 @@
 // @connect      search.people.cn
 // @connect      dav.jianguoyun.com
 // @connect      *
-// @resource     foxbiliAssistantCss https://v4.gh-proxy.org/https://raw.githubusercontent.com/zeemood/tampermonkey-scripts/main/fenbi/styles/foxbili-assistant.css?v=0.9.68
+// @resource     foxbiliAssistantCss https://v4.gh-proxy.org/https://raw.githubusercontent.com/zeemood/tampermonkey-scripts/main/fenbi/styles/foxbili-assistant.css?v=0.9.69
 // @resource     foxbiliTiCopierCss https://v4.gh-proxy.org/https://raw.githubusercontent.com/zeemood/tampermonkey-scripts/306021554b41b4ca94ef842e25a7365239a39a18/fenbi/styles/ti-copier.css
 // @resource     foxbiliWebdavCss https://v4.gh-proxy.org/https://raw.githubusercontent.com/zeemood/tampermonkey-scripts/306021554b41b4ca94ef842e25a7365239a39a18/fenbi/styles/webdav.css
 // @resource     foxbiliHoverDictCss https://v4.gh-proxy.org/https://raw.githubusercontent.com/zeemood/tampermonkey-scripts/306021554b41b4ca94ef842e25a7365239a39a18/fenbi/styles/hover-dict.css
@@ -44,7 +44,7 @@
 // @resource     foxbiliQuestionSelectorCss https://v4.gh-proxy.org/https://raw.githubusercontent.com/zeemood/tampermonkey-scripts/306021554b41b4ca94ef842e25a7365239a39a18/fenbi/styles/question-selector.css
 // @resource     foxbiliFocusPracticeCss https://v4.gh-proxy.org/https://raw.githubusercontent.com/zeemood/tampermonkey-scripts/306021554b41b4ca94ef842e25a7365239a39a18/fenbi/styles/focus-practice.css
 // @resource     foxbiliReviewReportCss https://v4.gh-proxy.org/https://raw.githubusercontent.com/zeemood/tampermonkey-scripts/306021554b41b4ca94ef842e25a7365239a39a18/fenbi/styles/review-report.css
-// @resource     foxbiliWechatRewardQr https://v4.gh-proxy.org/https://raw.githubusercontent.com/zeemood/tampermonkey-scripts/main/fenbi/assets/wechat-donate.png?v=0.9.68
+// @resource     foxbiliWechatRewardQr https://v4.gh-proxy.org/https://raw.githubusercontent.com/zeemood/tampermonkey-scripts/main/fenbi/assets/wechat-donate.png?v=0.9.69
 // @license      AGPL-3.0-only
 // @noframes
 // ==/UserScript==
@@ -59,7 +59,7 @@
         return String(GM_info.script.version);
       }
     } catch (err) { /* 使用内置版本号兜底 */ }
-    return '0.9.68';
+    return '0.9.69';
   })();
   // jsDelivr 的 @main 可能长时间返回旧缓存；版本检查、更新页和主样式统一走已验证可达的 gh-proxy。
   const UPDATE_SCRIPT_URL = 'https://v4.gh-proxy.org/https://github.com/zeemood/tampermonkey-scripts/blob/main/fenbi/fenbi.foxbili-assistant.user.js';
@@ -296,6 +296,7 @@
   let updateLayer = null;
   let updateReturnFocus = null;
   let updateCheckBusy = false;
+  let availableUpdateVersion = '';
   let autoUpdateInitialTimer = 0;
   let autoUpdateTimer = 0;
 
@@ -703,11 +704,26 @@
 
   function setAvailableUpdate(version) {
     const hasUpdate = !!version && compareUpdateVersions(version, VERSION) > 0;
-    if (!fab) return;
-    const dot = fab.querySelector('.fa-fab-dot');
-    if (dot) dot.hidden = !hasUpdate;
-    if (hasUpdate) fab.dataset.updateAvailable = String(version);
-    else delete fab.dataset.updateAvailable;
+    const nextVersion = hasUpdate ? String(version) : '';
+    availableUpdateVersion = nextVersion;
+    if (fab) {
+      const dot = fab.querySelector('.fa-fab-dot');
+      if (dot) dot.hidden = !hasUpdate;
+      if (hasUpdate) fab.dataset.updateAvailable = nextVersion;
+      else delete fab.dataset.updateAvailable;
+    }
+    if (!panel) return;
+    const badge = panel.querySelector('.fa-update-badge');
+    if (badge) {
+      badge.hidden = !hasUpdate;
+      badge.textContent = hasUpdate ? '新版本 v' + nextVersion : '';
+    }
+    const updateButton = panel.querySelector('[data-action="update"]');
+    if (updateButton) {
+      updateButton.setAttribute('aria-label', hasUpdate
+        ? '检查更新，发现新版本 v' + nextVersion
+        : '检查更新');
+    }
   }
 
   async function checkForUpdates(trigger, options) {
@@ -927,7 +943,10 @@
           </button>
           <button class="fa-feature-row fa-action" type="button" data-action="update" aria-label="检查更新" data-title="检查更新">
             <span class="fa-feature-name">检查更新</span>
-            <span class="fa-chevron" aria-hidden="true">↗</span>
+            <span class="fa-feature-trailing">
+              <span class="fa-update-badge" hidden></span>
+              <span class="fa-chevron" aria-hidden="true">↗</span>
+            </span>
           </button>
         </div>
       </div>
@@ -994,6 +1013,7 @@
     });
 
     root.appendChild(panel);
+    if (availableUpdateVersion) setAvailableUpdate(availableUpdateVersion);
     startMenuAvailabilityWatch();
     const scoreTools = moduleApi('examScoreTools');
     if (scoreTools && typeof scoreTools.subscribe === 'function') {

@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         FoxBili助手
 // @namespace    local.foxbili.assistant
-// @version      0.9.62
+// @version      0.9.63
 // @description  FoxBili助手：悬浮按钮、题目纯文本/图片复制与 AI 侧栏联动、隐藏解析视频、专注模式、划词查词（触屏选中后点按查词）、生词本、题目收藏、精简试卷打印、复盘报告、会员模考报告入口
 // @updateURL    https://cdn.jsdelivr.net/gh/zeemood/tampermonkey-scripts@main/fenbi/fenbi.foxbili-assistant.user.js
 // @downloadURL  https://cdn.jsdelivr.net/gh/zeemood/tampermonkey-scripts@main/fenbi/fenbi.foxbili-assistant.user.js
@@ -10,20 +10,20 @@
 // @match        https://depot.fenbi.com/*
 // @run-at       document-start
 // @icon         https://www.fenbi.com/favicon.ico
-// @require      https://gh-proxy.org/https://github.com/zeemood/tampermonkey-scripts/blob/main/fenbi/vendor/snapdom.min.js
-// @require      https://gh-proxy.org/https://github.com/zeemood/tampermonkey-scripts/blob/main/fenbi/modules/ti-copier.js
-// @require      https://gh-proxy.org/https://github.com/zeemood/tampermonkey-scripts/blob/main/fenbi/modules/solution-video-hider.js
-// @require      https://gh-proxy.org/https://github.com/zeemood/tampermonkey-scripts/blob/main/fenbi/modules/webdav.js
-// @require      https://gh-proxy.org/https://github.com/zeemood/tampermonkey-scripts/blob/main/fenbi/modules/hover-dict.js?v=0.9.38
-// @require      https://gh-proxy.org/https://github.com/zeemood/tampermonkey-scripts/blob/main/fenbi/modules/print-extract.js
-// @require      https://gh-proxy.org/https://github.com/zeemood/tampermonkey-scripts/blob/main/fenbi/modules/question-selector.js
-// @require      https://gh-proxy.org/https://github.com/zeemood/tampermonkey-scripts/blob/main/fenbi/modules/question-collector.js
-// @require      https://gh-proxy.org/https://github.com/zeemood/tampermonkey-scripts/blob/main/fenbi/modules/print-render.js
-// @require      https://gh-proxy.org/https://github.com/zeemood/tampermonkey-scripts/blob/main/fenbi/modules/print-layout.js?v=0.9.37
-// @require      https://gh-proxy.org/https://github.com/zeemood/tampermonkey-scripts/blob/main/fenbi/modules/focus-practice.js?v=0.9.37
-// @require      https://cdn.jsdelivr.net/gh/zeemood/tampermonkey-scripts@75efcee/fenbi/modules/review-core.js
-// @require      https://cdn.jsdelivr.net/gh/zeemood/tampermonkey-scripts@ef21679/fenbi/modules/exam-score-tools.js
-// @require      https://gh-proxy.org/https://github.com/zeemood/tampermonkey-scripts/blob/main/fenbi/modules/review-report.js?v=0.9.43
+// @require      https://cdn.jsdelivr.net/gh/zeemood/tampermonkey-scripts@306021554b41b4ca94ef842e25a7365239a39a18/fenbi/vendor/snapdom.min.js
+// @require      https://cdn.jsdelivr.net/gh/zeemood/tampermonkey-scripts@306021554b41b4ca94ef842e25a7365239a39a18/fenbi/modules/ti-copier.js
+// @require      https://cdn.jsdelivr.net/gh/zeemood/tampermonkey-scripts@306021554b41b4ca94ef842e25a7365239a39a18/fenbi/modules/solution-video-hider.js
+// @require      https://cdn.jsdelivr.net/gh/zeemood/tampermonkey-scripts@306021554b41b4ca94ef842e25a7365239a39a18/fenbi/modules/webdav.js
+// @require      https://cdn.jsdelivr.net/gh/zeemood/tampermonkey-scripts@306021554b41b4ca94ef842e25a7365239a39a18/fenbi/modules/hover-dict.js
+// @require      https://cdn.jsdelivr.net/gh/zeemood/tampermonkey-scripts@306021554b41b4ca94ef842e25a7365239a39a18/fenbi/modules/print-extract.js
+// @require      https://cdn.jsdelivr.net/gh/zeemood/tampermonkey-scripts@306021554b41b4ca94ef842e25a7365239a39a18/fenbi/modules/question-selector.js
+// @require      https://cdn.jsdelivr.net/gh/zeemood/tampermonkey-scripts@306021554b41b4ca94ef842e25a7365239a39a18/fenbi/modules/question-collector.js
+// @require      https://cdn.jsdelivr.net/gh/zeemood/tampermonkey-scripts@306021554b41b4ca94ef842e25a7365239a39a18/fenbi/modules/print-render.js
+// @require      https://cdn.jsdelivr.net/gh/zeemood/tampermonkey-scripts@306021554b41b4ca94ef842e25a7365239a39a18/fenbi/modules/print-layout.js
+// @require      https://cdn.jsdelivr.net/gh/zeemood/tampermonkey-scripts@306021554b41b4ca94ef842e25a7365239a39a18/fenbi/modules/focus-practice.js
+// @require      https://cdn.jsdelivr.net/gh/zeemood/tampermonkey-scripts@306021554b41b4ca94ef842e25a7365239a39a18/fenbi/modules/review-core.js
+// @require      https://cdn.jsdelivr.net/gh/zeemood/tampermonkey-scripts@306021554b41b4ca94ef842e25a7365239a39a18/fenbi/modules/exam-score-tools.js
+// @require      https://cdn.jsdelivr.net/gh/zeemood/tampermonkey-scripts@306021554b41b4ca94ef842e25a7365239a39a18/fenbi/modules/review-report.js
 // @grant        GM_getValue
 // @grant        GM_setValue
 // @grant        GM_deleteValue
@@ -35,16 +35,16 @@
 // @connect      search.people.cn
 // @connect      dav.jianguoyun.com
 // @connect      *
-// @resource     foxbiliAssistantCss https://gh-proxy.org/https://github.com/zeemood/tampermonkey-scripts/blob/main/fenbi/styles/foxbili-assistant.css?v=0.9.62
-// @resource     foxbiliTiCopierCss https://gh-proxy.org/https://github.com/zeemood/tampermonkey-scripts/blob/main/fenbi/styles/ti-copier.css
-// @resource     foxbiliWebdavCss https://gh-proxy.org/https://github.com/zeemood/tampermonkey-scripts/blob/main/fenbi/styles/webdav.css
-// @resource     foxbiliHoverDictCss https://gh-proxy.org/https://github.com/zeemood/tampermonkey-scripts/blob/main/fenbi/styles/hover-dict.css?v=0.9.38
-// @resource     foxbiliPrintLayoutCss https://gh-proxy.org/https://github.com/zeemood/tampermonkey-scripts/blob/main/fenbi/styles/print-layout.css?v=0.9.37
-// @resource     foxbiliPrintDocumentCss https://gh-proxy.org/https://github.com/zeemood/tampermonkey-scripts/blob/main/fenbi/styles/print-document.css
-// @resource     foxbiliQuestionSelectorCss https://gh-proxy.org/https://github.com/zeemood/tampermonkey-scripts/blob/main/fenbi/styles/question-selector.css
-// @resource     foxbiliFocusPracticeCss https://gh-proxy.org/https://github.com/zeemood/tampermonkey-scripts/blob/main/fenbi/styles/focus-practice.css?v=0.9.37
-// @resource     foxbiliReviewReportCss https://gh-proxy.org/https://github.com/zeemood/tampermonkey-scripts/blob/main/fenbi/styles/review-report.css?v=0.9.42
-// @resource     foxbiliWechatDonateQr https://gh-proxy.org/https://raw.githubusercontent.com/zeemood/tampermonkey-scripts/main/fenbi/assets/wechat-donate.png?v=0.9.60
+// @resource     foxbiliAssistantCss https://cdn.jsdelivr.net/gh/zeemood/tampermonkey-scripts@306021554b41b4ca94ef842e25a7365239a39a18/fenbi/styles/foxbili-assistant.css
+// @resource     foxbiliTiCopierCss https://cdn.jsdelivr.net/gh/zeemood/tampermonkey-scripts@306021554b41b4ca94ef842e25a7365239a39a18/fenbi/styles/ti-copier.css
+// @resource     foxbiliWebdavCss https://cdn.jsdelivr.net/gh/zeemood/tampermonkey-scripts@306021554b41b4ca94ef842e25a7365239a39a18/fenbi/styles/webdav.css
+// @resource     foxbiliHoverDictCss https://cdn.jsdelivr.net/gh/zeemood/tampermonkey-scripts@306021554b41b4ca94ef842e25a7365239a39a18/fenbi/styles/hover-dict.css
+// @resource     foxbiliPrintLayoutCss https://cdn.jsdelivr.net/gh/zeemood/tampermonkey-scripts@306021554b41b4ca94ef842e25a7365239a39a18/fenbi/styles/print-layout.css
+// @resource     foxbiliPrintDocumentCss https://cdn.jsdelivr.net/gh/zeemood/tampermonkey-scripts@306021554b41b4ca94ef842e25a7365239a39a18/fenbi/styles/print-document.css
+// @resource     foxbiliQuestionSelectorCss https://cdn.jsdelivr.net/gh/zeemood/tampermonkey-scripts@306021554b41b4ca94ef842e25a7365239a39a18/fenbi/styles/question-selector.css
+// @resource     foxbiliFocusPracticeCss https://cdn.jsdelivr.net/gh/zeemood/tampermonkey-scripts@306021554b41b4ca94ef842e25a7365239a39a18/fenbi/styles/focus-practice.css
+// @resource     foxbiliReviewReportCss https://cdn.jsdelivr.net/gh/zeemood/tampermonkey-scripts@306021554b41b4ca94ef842e25a7365239a39a18/fenbi/styles/review-report.css
+// @resource     foxbiliWechatDonateQr https://cdn.jsdelivr.net/gh/zeemood/tampermonkey-scripts@306021554b41b4ca94ef842e25a7365239a39a18/fenbi/assets/wechat-donate.png
 // @license      AGPL-3.0-only
 // @noframes
 // ==/UserScript==
@@ -59,18 +59,17 @@
         return String(GM_info.script.version);
       }
     } catch (err) { /* 使用内置版本号兜底 */ }
-    return '0.9.62';
+    return '0.9.63';
   })();
   const UPDATE_RAW_URL = 'https://raw.githubusercontent.com/zeemood/tampermonkey-scripts/main/fenbi/fenbi.foxbili-assistant.user.js';
   const UPDATE_SCRIPT_URL = UPDATE_RAW_URL;
   const UPDATE_VERSION_SOURCES = [
     { url: UPDATE_RAW_URL, kind: 'text' },
     { url: 'https://cdn.jsdelivr.net/gh/zeemood/tampermonkey-scripts@main/fenbi/fenbi.foxbili-assistant.user.js', kind: 'text' },
-    { url: 'https://gh-proxy.org/' + UPDATE_RAW_URL, kind: 'text' },
     { url: 'https://api.github.com/repos/zeemood/tampermonkey-scripts/contents/fenbi/fenbi.foxbili-assistant.user.js?ref=main', kind: 'github' },
   ];
   const DONATE_QR_RESOURCE_NAME = 'foxbiliWechatDonateQr';
-  const DONATE_QR_FALLBACK_URL = 'https://gh-proxy.org/https://raw.githubusercontent.com/zeemood/tampermonkey-scripts/main/fenbi/assets/wechat-donate.png?v=' + VERSION;
+  const DONATE_QR_FALLBACK_URL = 'https://raw.githubusercontent.com/zeemood/tampermonkey-scripts/main/fenbi/assets/wechat-donate.png?v=' + VERSION;
   const LEGACY_BRAND = String.fromCharCode(101, 108, 105, 101, 110);
   const POS_KEY = 'fa-fab-position-v1';
   const FAB_SIZE = 56;

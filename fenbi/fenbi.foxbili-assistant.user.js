@@ -1,10 +1,10 @@
 // ==UserScript==
 // @name         FoxBili助手
 // @namespace    local.foxbili.assistant
-// @version      0.9.61
+// @version      0.9.62
 // @description  FoxBili助手：悬浮按钮、题目纯文本/图片复制与 AI 侧栏联动、隐藏解析视频、专注模式、划词查词（触屏选中后点按查词）、生词本、题目收藏、精简试卷打印、复盘报告、会员模考报告入口
-// @updateURL    https://gh-proxy.org/https://raw.githubusercontent.com/zeemood/tampermonkey-scripts/main/fenbi/fenbi.foxbili-assistant.user.js
-// @downloadURL  https://gh-proxy.org/https://raw.githubusercontent.com/zeemood/tampermonkey-scripts/main/fenbi/fenbi.foxbili-assistant.user.js
+// @updateURL    https://cdn.jsdelivr.net/gh/zeemood/tampermonkey-scripts@main/fenbi/fenbi.foxbili-assistant.user.js
+// @downloadURL  https://cdn.jsdelivr.net/gh/zeemood/tampermonkey-scripts@main/fenbi/fenbi.foxbili-assistant.user.js
 // @match        https://spa.fenbi.com/*
 // @match        https://www.fenbi.com/spa/tiku/*
 // @match        https://depot.fenbi.com/*
@@ -30,11 +30,12 @@
 // @grant        GM_getResourceText
 // @grant        GM_getResourceURL
 // @grant        GM_xmlhttpRequest
+// @grant        GM_info
 // @connect      www.zdic.net
 // @connect      search.people.cn
 // @connect      dav.jianguoyun.com
 // @connect      *
-// @resource     foxbiliAssistantCss https://gh-proxy.org/https://github.com/zeemood/tampermonkey-scripts/blob/main/fenbi/styles/foxbili-assistant.css?v=0.9.60
+// @resource     foxbiliAssistantCss https://gh-proxy.org/https://github.com/zeemood/tampermonkey-scripts/blob/main/fenbi/styles/foxbili-assistant.css?v=0.9.62
 // @resource     foxbiliTiCopierCss https://gh-proxy.org/https://github.com/zeemood/tampermonkey-scripts/blob/main/fenbi/styles/ti-copier.css
 // @resource     foxbiliWebdavCss https://gh-proxy.org/https://github.com/zeemood/tampermonkey-scripts/blob/main/fenbi/styles/webdav.css
 // @resource     foxbiliHoverDictCss https://gh-proxy.org/https://github.com/zeemood/tampermonkey-scripts/blob/main/fenbi/styles/hover-dict.css?v=0.9.38
@@ -52,8 +53,22 @@
   'use strict';
 
   const HOST_ID = 'foxbili-assistant-host';
-  const VERSION = '0.9.60';
-  const UPDATE_SCRIPT_URL = 'https://gh-proxy.org/https://raw.githubusercontent.com/zeemood/tampermonkey-scripts/main/fenbi/fenbi.foxbili-assistant.user.js';
+  const VERSION = (() => {
+    try {
+      if (typeof GM_info !== 'undefined' && GM_info.script && GM_info.script.version) {
+        return String(GM_info.script.version);
+      }
+    } catch (err) { /* 使用内置版本号兜底 */ }
+    return '0.9.62';
+  })();
+  const UPDATE_RAW_URL = 'https://raw.githubusercontent.com/zeemood/tampermonkey-scripts/main/fenbi/fenbi.foxbili-assistant.user.js';
+  const UPDATE_SCRIPT_URL = UPDATE_RAW_URL;
+  const UPDATE_VERSION_SOURCES = [
+    { url: UPDATE_RAW_URL, kind: 'text' },
+    { url: 'https://cdn.jsdelivr.net/gh/zeemood/tampermonkey-scripts@main/fenbi/fenbi.foxbili-assistant.user.js', kind: 'text' },
+    { url: 'https://gh-proxy.org/' + UPDATE_RAW_URL, kind: 'text' },
+    { url: 'https://api.github.com/repos/zeemood/tampermonkey-scripts/contents/fenbi/fenbi.foxbili-assistant.user.js?ref=main', kind: 'github' },
+  ];
   const DONATE_QR_RESOURCE_NAME = 'foxbiliWechatDonateQr';
   const DONATE_QR_FALLBACK_URL = 'https://gh-proxy.org/https://raw.githubusercontent.com/zeemood/tampermonkey-scripts/main/fenbi/assets/wechat-donate.png?v=' + VERSION;
   const LEGACY_BRAND = String.fromCharCode(101, 108, 105, 101, 110);
@@ -278,6 +293,9 @@
   let menuAvailabilityTimer = 0;
   let donationLayer = null;
   let donationReturnFocus = null;
+  let updateLayer = null;
+  let updateReturnFocus = null;
+  let updateCheckBusy = false;
 
   function viewport() {
     return {
@@ -492,6 +510,225 @@
     menuAvailabilityTimer = 0;
   }
 
+  function compareUpdateVersions(left, right) {
+    const a = String(left || '').replace(/^v/i, '').split('.').map((part) => parseInt(part, 10) || 0);
+    const b = String(right || '').replace(/^v/i, '').split('.').map((part) => parseInt(part, 10) || 0);
+    for (let i = 0; i < Math.max(a.length, b.length); i += 1) {
+      const diff = (a[i] || 0) - (b[i] || 0);
+      if (diff) return diff > 0 ? 1 : -1;
+    }
+    return 0;
+  }
+
+  function extractUserscriptVersion(source, kind) {
+    let text = String(source || '');
+    if (kind === 'github') {
+      try {
+        const payload = JSON.parse(text);
+        if (!payload || payload.encoding !== 'base64' || !payload.content) return '';
+        text = atob(String(payload.content).replace(/\s+/g, ''));
+      } catch (err) {
+        return '';
+      }
+    }
+    const match = text.slice(0, 65536).match(/^\/\/\s*@version\s+([0-9]+(?:\.[0-9]+)+)\s*$/m);
+    return match ? match[1] : '';
+  }
+
+  function requestUpdateSource(source) {
+    return new Promise((resolve, reject) => {
+      if (typeof GM_xmlhttpRequest !== 'function') {
+        reject(new Error('GM_xmlhttpRequest unavailable'));
+        return;
+      }
+      const separator = source.url.indexOf('?') >= 0 ? '&' : '?';
+      const url = source.url + separator + '_foxbili_update=' + Date.now();
+      try {
+        GM_xmlhttpRequest({
+          method: 'GET',
+          url,
+          nocache: true,
+          timeout: 9000,
+          headers: {
+            'Cache-Control': 'no-cache',
+            'Pragma': 'no-cache',
+            'Accept': source.kind === 'github' ? 'application/vnd.github+json' : '*/*',
+          },
+          onload(response) {
+            if (response.status >= 200 && response.status < 300 && response.responseText) {
+              resolve(response.responseText);
+            } else {
+              reject(new Error('HTTP ' + response.status));
+            }
+          },
+          onerror() { reject(new Error('network error')); },
+          ontimeout() { reject(new Error('timeout')); },
+          onabort() { reject(new Error('aborted')); },
+        });
+      } catch (err) {
+        reject(err);
+      }
+    });
+  }
+
+  async function fetchLatestVersion() {
+    const results = await Promise.allSettled(UPDATE_VERSION_SOURCES.map(async (source) => (
+      extractUserscriptVersion(await requestUpdateSource(source), source.kind)
+    )));
+    const versions = results
+      .filter((item) => item.status === 'fulfilled' && item.value)
+      .map((item) => item.value);
+    if (!versions.length) throw new Error('无法解析远程版本号');
+    return versions.reduce((latest, current) => (
+      compareUpdateVersions(current, latest) > 0 ? current : latest
+    ));
+  }
+
+  function closeUpdateModal() {
+    if (!updateLayer) return;
+    const oldLayer = updateLayer;
+    updateLayer = null;
+    oldLayer.classList.remove('open');
+    setTimeout(() => oldLayer.remove(), 180);
+    const target = updateReturnFocus;
+    updateReturnFocus = null;
+    if (target && target.isConnected && typeof target.focus === 'function') {
+      try {
+        target.focus({ preventScroll: true });
+      } catch (err) {
+        target.focus();
+      }
+    }
+  }
+
+  function openUpdatePage() {
+    const separator = UPDATE_SCRIPT_URL.indexOf('?') >= 0 ? '&' : '?';
+    const url = UPDATE_SCRIPT_URL + separator + '_foxbili_update=' + Date.now();
+    closeUpdateModal();
+    window.open(url, '_blank', 'noopener,noreferrer');
+  }
+
+  function openUpdateModal(status, latestVersion) {
+    if (!root || !fab || updateLayer) return;
+    if (panelOpen) closePanel();
+    updateReturnFocus = fab;
+
+    const layer = document.createElement('div');
+    layer.className = 'fa-donate-layer fa-update-layer';
+    layer.innerHTML = `
+      <div class="fa-donate-dialog fa-update-dialog" role="dialog" aria-modal="true" aria-labelledby="fa-update-title" aria-describedby="fa-update-desc">
+        <button class="fa-donate-close" type="button" aria-label="关闭更新提示">✕</button>
+        <div class="fa-update-icon" aria-hidden="true">
+          <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 16V4m0 0L7 9m5-5 5 5M5 20h14"/></svg>
+        </div>
+        <h2 class="fa-update-title" id="fa-update-title"></h2>
+        <div class="fa-update-versions" hidden>
+          <span class="fa-update-version fa-update-current"></span>
+          <span class="fa-update-arrow" aria-hidden="true">→</span>
+          <span class="fa-update-version is-latest fa-update-latest"></span>
+        </div>
+        <p class="fa-update-desc" id="fa-update-desc"></p>
+        <div class="fa-update-actions"></div>
+      </div>
+    `;
+    const title = layer.querySelector('.fa-update-title');
+    const desc = layer.querySelector('.fa-update-desc');
+    const versions = layer.querySelector('.fa-update-versions');
+    const actions = layer.querySelector('.fa-update-actions');
+    const closeButton = layer.querySelector('.fa-donate-close');
+    const addButton = (label, primary, handler) => {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'fa-update-btn ' + (primary ? 'fa-update-btn--primary' : 'fa-update-btn--secondary');
+      button.textContent = label;
+      button.addEventListener('click', handler);
+      actions.appendChild(button);
+      return button;
+    };
+
+    if (status === 'new') {
+      title.textContent = '发现新版本';
+      versions.hidden = false;
+      layer.querySelector('.fa-update-current').textContent = '当前 v' + VERSION;
+      layer.querySelector('.fa-update-latest').textContent = '最新 v' + latestVersion;
+      desc.textContent = '已检测到新版本。点击前往更新，并在 Tampermonkey 页面确认安装。';
+      addButton('稍后', false, closeUpdateModal);
+      addButton('前往更新', true, openUpdatePage);
+    } else if (status === 'latest') {
+      title.textContent = '已是最新版本';
+      desc.textContent = '当前 v' + VERSION + ' 已是最新版本，无需更新。';
+      addButton('知道了', true, closeUpdateModal);
+    } else {
+      title.textContent = '检查更新失败';
+      desc.textContent = '未能获取最新版本信息，请检查网络后重试。';
+      addButton('关闭', false, closeUpdateModal);
+      addButton('重试', true, () => {
+        closeUpdateModal();
+        void checkForUpdates(null);
+      });
+    }
+
+    closeButton.addEventListener('click', closeUpdateModal);
+    layer.addEventListener('click', (event) => {
+      if (event.target === layer) closeUpdateModal();
+    });
+    layer.addEventListener('keydown', (event) => {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        event.stopPropagation();
+        closeUpdateModal();
+      } else if (event.key === 'Tab') {
+        const focusable = Array.from(layer.querySelectorAll('button:not([disabled])'));
+        if (!focusable.length) return;
+        const shadowRoot = root.getRootNode && root.getRootNode();
+        const active = shadowRoot && shadowRoot.activeElement;
+        const index = focusable.indexOf(active);
+        const nextIndex = event.shiftKey
+          ? (index <= 0 ? focusable.length - 1 : index - 1)
+          : (index < 0 || index >= focusable.length - 1 ? 0 : index + 1);
+        event.preventDefault();
+        focusable[nextIndex].focus();
+      }
+    });
+
+    root.appendChild(layer);
+    updateLayer = layer;
+    void layer.offsetWidth;
+    layer.classList.add('open');
+    const focusTarget = layer.querySelector('.fa-update-btn--primary') || closeButton;
+    focusTarget.focus({ preventScroll: true });
+  }
+
+  async function checkForUpdates(trigger) {
+    if (updateCheckBusy) return;
+    updateCheckBusy = true;
+    const label = trigger ? trigger.querySelector('.fa-feature-name') : null;
+    const originalLabel = label ? label.textContent : '';
+    if (trigger) {
+      trigger.classList.add('is-checking');
+      trigger.setAttribute('aria-busy', 'true');
+    }
+    if (label) label.textContent = '正在检查更新…';
+    try {
+      const latestVersion = await fetchLatestVersion();
+      if (compareUpdateVersions(latestVersion, VERSION) > 0) {
+        openUpdateModal('new', latestVersion);
+      } else {
+        openUpdateModal('latest', latestVersion);
+      }
+    } catch (err) {
+      console.warn('[FoxBili助手] 检查更新失败', err);
+      openUpdateModal('error', '');
+    } finally {
+      updateCheckBusy = false;
+      if (label) label.textContent = originalLabel;
+      if (trigger) {
+        trigger.classList.remove('is-checking');
+        trigger.removeAttribute('aria-busy');
+      }
+    }
+  }
+
   function donationQrSource() {
     try {
       if (typeof GM_getResourceURL === 'function') {
@@ -633,7 +870,7 @@
             <span class="fa-feature-name">捐赠支持</span>
             <span class="fa-chevron" aria-hidden="true">›</span>
           </button>
-          <button class="fa-feature-row fa-action" type="button" data-action="update" aria-label="检查更新（在新窗口打开脚本链接）" data-title="检查更新">
+          <button class="fa-feature-row fa-action" type="button" data-action="update" aria-label="检查更新" data-title="检查更新">
             <span class="fa-feature-name">检查更新</span>
             <span class="fa-chevron" aria-hidden="true">↗</span>
           </button>
@@ -696,9 +933,9 @@
       if (module && typeof module.openSettings === 'function') module.openSettings();
     });
     panel.querySelector('[data-action="donate"]').addEventListener('click', openDonationModal);
-    panel.querySelector('[data-action="update"]').addEventListener('click', () => {
-      closePanel();
-      window.open(UPDATE_SCRIPT_URL, '_blank', 'noopener,noreferrer');
+    const updateButton = panel.querySelector('[data-action="update"]');
+    updateButton.addEventListener('click', () => {
+      void checkForUpdates(updateButton);
     });
 
     root.appendChild(panel);

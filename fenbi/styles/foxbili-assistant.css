@@ -584,12 +584,151 @@ button.fa-switch:disabled[aria-checked="true"] { background: #91dec2; }
   letter-spacing: .06em;
 }
 
+.fa-feature-row.is-checking {
+  cursor: progress;
+}
+
+.fa-feature-row.is-checking .fa-feature-name {
+  opacity: .62;
+}
+
+.fa-update-dialog {
+  width: min(324px, calc(100vw - 32px));
+  padding: 28px 24px 20px;
+}
+
+.fa-update-icon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 48px;
+  height: 48px;
+  margin: 0 auto 10px;
+  border-radius: 15px;
+  background: #def7ec;
+  color: #00a36c;
+  box-shadow: inset 0 0 0 1px rgba(0, 163, 108, .08);
+}
+
+.fa-update-icon svg {
+  display: block;
+  width: 23px;
+  height: 23px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.9;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.fa-update-title {
+  margin: 0;
+  color: #1f332d;
+  font-size: 18px;
+  font-weight: 700;
+  line-height: 1.4;
+  letter-spacing: .02em;
+}
+
+.fa-update-versions {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  margin-top: 14px;
+  color: #71867e;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.fa-update-versions[hidden] {
+  display: none;
+}
+
+.fa-update-version {
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: #f2f5f4;
+  color: #63776f;
+  font-weight: 600;
+  line-height: 1.6;
+}
+
+.fa-update-version.is-latest {
+  background: #def7ec;
+  color: #007c55;
+}
+
+.fa-update-arrow {
+  color: #98a2ad;
+  font-size: 14px;
+  line-height: 1;
+}
+
+.fa-update-desc {
+  margin: 12px 0 0;
+  color: #71867e;
+  font-size: 12.5px;
+  line-height: 1.65;
+}
+
+.fa-update-actions {
+  display: flex;
+  gap: 10px;
+  margin-top: 18px;
+}
+
+.fa-update-btn {
+  flex: 1;
+  min-width: 0;
+  height: 38px;
+  margin: 0;
+  padding: 0 12px;
+  border-radius: 10px;
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 600;
+  line-height: 1;
+  cursor: pointer;
+  transition: background .15s ease, border-color .15s ease, box-shadow .15s ease;
+}
+
+.fa-update-btn--primary {
+  border: 1px solid #00a36c;
+  background: #00b578;
+  color: #fff;
+  box-shadow: 0 4px 12px rgba(0, 163, 108, .18);
+}
+
+.fa-update-btn--primary:hover {
+  background: #00a36c;
+}
+
+.fa-update-btn--secondary {
+  border: 1px solid #d6e6df;
+  background: #fff;
+  color: #4a5b55;
+}
+
+.fa-update-btn--secondary:hover {
+  border-color: #b9d8cc;
+  background: #f7fcfa;
+}
+
+.fa-update-btn:focus-visible {
+  outline: 2px solid rgba(0, 181, 120, .34);
+  outline-offset: 2px;
+}
+
 @media (max-height: 520px) {
   .fa-donate-dialog { padding-top: 18px; padding-bottom: 14px; }
   .fa-donate-icon { width: 36px; height: 36px; margin-bottom: 4px; }
   .fa-donate-icon svg { width: 17px; height: 17px; }
   .fa-donate-qr { max-width: 170px; margin-top: 10px; }
   .fa-donate-foot { margin-top: 8px; }
+  .fa-update-dialog { padding-top: 20px; padding-bottom: 16px; }
+  .fa-update-icon { width: 40px; height: 40px; margin-bottom: 6px; }
+  .fa-update-icon svg { width: 19px; height: 19px; }
 }
 
 @media (prefers-reduced-motion: reduce) {

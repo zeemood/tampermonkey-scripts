@@ -535,7 +535,8 @@
           <svg viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d="M8 1.314C12.438-3.248 23.534 4.735 8 15-7.534 4.736 3.562-3.248 8 1.314z"/></svg>
         </div>
         <h2 class="fa-donate-title" id="fa-donate-title">微信打赏</h2>
-        <p class="fa-donate-desc" id="fa-donate-desc">如果 FoxBili 帮到了你，欢迎打赏支持</p>
+        <p class="fa-donate-desc" id="fa-donate-desc">Vide Coding一整套差不多花了60块软妹币</p>
+        <p class="fa-donate-desc" id="fa-donate-desc">真心希望 FoxBili 能帮到了你，欢迎打赏支持</p>
         <figure class="fa-donate-qr">
           <img alt="微信打赏二维码" draggable="false">
         </figure>

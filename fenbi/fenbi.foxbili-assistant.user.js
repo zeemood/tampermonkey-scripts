@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         FoxBili助手
 // @namespace    local.foxbili.assistant
-// @version      0.9.65
+// @version      0.9.66
 // @description  FoxBili助手：悬浮按钮、题目纯文本/图片复制与 AI 侧栏联动、隐藏解析视频、专注模式、划词查词（触屏选中后点按查词）、生词本、题目收藏、精简试卷打印、复盘报告、会员模考报告入口
 // @updateURL    https://cdn.jsdelivr.net/gh/zeemood/tampermonkey-scripts@main/fenbi/fenbi.foxbili-assistant.user.js
 // @downloadURL  https://cdn.jsdelivr.net/gh/zeemood/tampermonkey-scripts@main/fenbi/fenbi.foxbili-assistant.user.js
@@ -35,7 +35,7 @@
 // @connect      search.people.cn
 // @connect      dav.jianguoyun.com
 // @connect      *
-// @resource     foxbiliAssistantCss https://cdn.jsdelivr.net/gh/zeemood/tampermonkey-scripts@f27ad69e7c92b4f54534ac4645be0715e0bb30e2/fenbi/styles/foxbili-assistant.css
+// @resource     foxbiliAssistantCss https://cdn.jsdelivr.net/gh/zeemood/tampermonkey-scripts@main/fenbi/styles/foxbili-assistant.css?v=0.9.66
 // @resource     foxbiliTiCopierCss https://cdn.jsdelivr.net/gh/zeemood/tampermonkey-scripts@306021554b41b4ca94ef842e25a7365239a39a18/fenbi/styles/ti-copier.css
 // @resource     foxbiliWebdavCss https://cdn.jsdelivr.net/gh/zeemood/tampermonkey-scripts@306021554b41b4ca94ef842e25a7365239a39a18/fenbi/styles/webdav.css
 // @resource     foxbiliHoverDictCss https://cdn.jsdelivr.net/gh/zeemood/tampermonkey-scripts@306021554b41b4ca94ef842e25a7365239a39a18/fenbi/styles/hover-dict.css
@@ -44,7 +44,7 @@
 // @resource     foxbiliQuestionSelectorCss https://cdn.jsdelivr.net/gh/zeemood/tampermonkey-scripts@306021554b41b4ca94ef842e25a7365239a39a18/fenbi/styles/question-selector.css
 // @resource     foxbiliFocusPracticeCss https://cdn.jsdelivr.net/gh/zeemood/tampermonkey-scripts@306021554b41b4ca94ef842e25a7365239a39a18/fenbi/styles/focus-practice.css
 // @resource     foxbiliReviewReportCss https://cdn.jsdelivr.net/gh/zeemood/tampermonkey-scripts@306021554b41b4ca94ef842e25a7365239a39a18/fenbi/styles/review-report.css
-// @resource     foxbiliWechatRewardQr https://cdn.jsdelivr.net/gh/zeemood/tampermonkey-scripts@306021554b41b4ca94ef842e25a7365239a39a18/fenbi/assets/wechat-donate.png
+// @resource     foxbiliWechatRewardQr https://cdn.jsdelivr.net/gh/zeemood/tampermonkey-scripts@main/fenbi/assets/wechat-donate.png?v=0.9.66
 // @license      AGPL-3.0-only
 // @noframes
 // ==/UserScript==
@@ -59,7 +59,7 @@
         return String(GM_info.script.version);
       }
     } catch (err) { /* 使用内置版本号兜底 */ }
-    return '0.9.65';
+    return '0.9.66';
   })();
   const UPDATE_RAW_URL = 'https://raw.githubusercontent.com/zeemood/tampermonkey-scripts/main/fenbi/fenbi.foxbili-assistant.user.js';
   const UPDATE_SCRIPT_URL = UPDATE_RAW_URL;
@@ -805,26 +805,28 @@
           </div>
           <div class="fa-notice-heading">
             <h2 class="fa-notice-title" id="fa-notice-title">使用须知</h2>
-            <p class="fa-notice-subtitle" id="fa-notice-lead">使用前请仔细阅读以下内容</p>
+            <p class="fa-notice-subtitle" id="fa-notice-lead">先看重点，再决定是否继续使用</p>
           </div>
         </div>
-        <div class="fa-notice-body" tabindex="0">
-          <p>FoxBili 是第三方开源辅助脚本，仅供个人学习、研究和技术参考，与粉笔官方无隶属、合作或授权关系。</p>
-          <h3>使用风险与免责声明</h3>
-          <p>脚本可能修改页面展示、读取站内数据或调用站内接口，可能随官方调整而失效，也可能与平台用户协议、规则或相关版权要求冲突。使用前请自行评估并遵守法律法规及平台规则。因安装、使用或无法使用脚本造成的账号限制、数据丢失、成绩或数据异常及其他损失，由使用者自行承担。</p>
-          <p>脚本按“现状”提供，不保证可用性、准确性、及时性或持续维护，也不对学习、考试结果作任何承诺。如不同意以上内容，请停止使用并卸载。</p>
-          <h3>不得滥用</h3>
-          <p>不得利用本脚本批量抓取、自动化刷题或刷量、绕过付费或权限限制、攻击或干扰平台服务、传播违法侵权内容、冒充官方或误导他人，以及从事其他违反法律法规、平台规则或公序良俗的行为。请合理使用，尊重平台和内容版权。</p>
-          <h3>开源协议</h3>
-          <p>本项目采用 AGPL-3.0-only：复制、修改、分发或通过网络向用户提供修改版时，须保留版权与许可声明、提供对应完整源码，并遵守协议的相应义务；第三方组件（如 SnapDOM）遵循各自许可证。完整条款见<a class="fa-notice-link" href="https://github.com/zeemood/tampermonkey-scripts" target="_blank" rel="noopener noreferrer">GitHub 仓库</a>。</p>
-        </div>
         <div class="fa-notice-reward">
-          <p>如果它确实帮到了你，可在完全自愿的前提下扫码赞赏。赞赏不购买功能或服务，也不构成任何承诺。</p>
           <figure class="fa-notice-qr">
             <img alt="微信赞赏码" draggable="false">
           </figure>
+          <div class="fa-notice-reward-copy">
+            <p class="fa-notice-reward-title">如果它帮到了你</p>
+            <p class="fa-notice-reward-desc">欢迎微信扫码赞赏，金额随心，完全自愿。</p>
+            <p class="fa-notice-reward-note">赞赏不购买功能或服务，也不构成任何承诺。</p>
+          </div>
         </div>
-        <button class="fa-notice-ack" type="button">知道了</button>
+        <div class="fa-notice-body" tabindex="0">
+          <ul class="fa-notice-points">
+            <li><strong>仅供学习研究</strong>：第三方开源辅助脚本，与粉笔官方无隶属、合作或授权关系。</li>
+            <li><strong>使用风险自担</strong>：脚本可能失效或与平台规则冲突，账号限制、数据丢失、成绩异常等损失由使用者自行承担。脚本按“现状”提供，不保证可用性或结果，不同意请卸载。</li>
+            <li><strong>请勿滥用</strong>：不得批量抓取、刷量、绕过付费或权限、干扰平台或侵犯版权，请遵守法律法规及平台规则。</li>
+            <li><strong>开源协议</strong>：AGPL-3.0-only；分发或提供修改版须保留声明并附完整源码，详见<a class="fa-notice-link" href="https://github.com/zeemood/tampermonkey-scripts" target="_blank" rel="noopener noreferrer">GitHub 仓库</a>。</li>
+          </ul>
+        </div>
+        <button class="fa-notice-ack" type="button">我已阅读并同意</button>
       </div>
     `;
     layer.querySelector('.fa-notice-qr img').src = rewardQrSource();

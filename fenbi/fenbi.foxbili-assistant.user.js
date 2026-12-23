@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         FoxBili助手
 // @namespace    local.foxbili.assistant
-// @version      0.9.63
+// @version      0.9.64
 // @description  FoxBili助手：悬浮按钮、题目纯文本/图片复制与 AI 侧栏联动、隐藏解析视频、专注模式、划词查词（触屏选中后点按查词）、生词本、题目收藏、精简试卷打印、复盘报告、会员模考报告入口
 // @updateURL    https://cdn.jsdelivr.net/gh/zeemood/tampermonkey-scripts@main/fenbi/fenbi.foxbili-assistant.user.js
 // @downloadURL  https://cdn.jsdelivr.net/gh/zeemood/tampermonkey-scripts@main/fenbi/fenbi.foxbili-assistant.user.js
@@ -44,7 +44,7 @@
 // @resource     foxbiliQuestionSelectorCss https://cdn.jsdelivr.net/gh/zeemood/tampermonkey-scripts@306021554b41b4ca94ef842e25a7365239a39a18/fenbi/styles/question-selector.css
 // @resource     foxbiliFocusPracticeCss https://cdn.jsdelivr.net/gh/zeemood/tampermonkey-scripts@306021554b41b4ca94ef842e25a7365239a39a18/fenbi/styles/focus-practice.css
 // @resource     foxbiliReviewReportCss https://cdn.jsdelivr.net/gh/zeemood/tampermonkey-scripts@306021554b41b4ca94ef842e25a7365239a39a18/fenbi/styles/review-report.css
-// @resource     foxbiliWechatDonateQr https://cdn.jsdelivr.net/gh/zeemood/tampermonkey-scripts@306021554b41b4ca94ef842e25a7365239a39a18/fenbi/assets/wechat-donate.png
+// @resource     foxbiliWechatRewardQr https://cdn.jsdelivr.net/gh/zeemood/tampermonkey-scripts@306021554b41b4ca94ef842e25a7365239a39a18/fenbi/assets/wechat-donate.png
 // @license      AGPL-3.0-only
 // @noframes
 // ==/UserScript==
@@ -59,7 +59,7 @@
         return String(GM_info.script.version);
       }
     } catch (err) { /* 使用内置版本号兜底 */ }
-    return '0.9.63';
+    return '0.9.64';
   })();
   const UPDATE_RAW_URL = 'https://raw.githubusercontent.com/zeemood/tampermonkey-scripts/main/fenbi/fenbi.foxbili-assistant.user.js';
   const UPDATE_SCRIPT_URL = UPDATE_RAW_URL;
@@ -68,8 +68,9 @@
     { url: 'https://cdn.jsdelivr.net/gh/zeemood/tampermonkey-scripts@main/fenbi/fenbi.foxbili-assistant.user.js', kind: 'text' },
     { url: 'https://api.github.com/repos/zeemood/tampermonkey-scripts/contents/fenbi/fenbi.foxbili-assistant.user.js?ref=main', kind: 'github' },
   ];
-  const DONATE_QR_RESOURCE_NAME = 'foxbiliWechatDonateQr';
-  const DONATE_QR_FALLBACK_URL = 'https://raw.githubusercontent.com/zeemood/tampermonkey-scripts/main/fenbi/assets/wechat-donate.png?v=' + VERSION;
+  const NOTICE_ACK_KEY = 'fa.notice.acknowledged-version';
+  const REWARD_QR_RESOURCE_NAME = 'foxbiliWechatRewardQr';
+  const REWARD_QR_FALLBACK_URL = 'https://raw.githubusercontent.com/zeemood/tampermonkey-scripts/main/fenbi/assets/wechat-donate.png?v=' + VERSION;
   const LEGACY_BRAND = String.fromCharCode(101, 108, 105, 101, 110);
   const POS_KEY = 'fa-fab-position-v1';
   const FAB_SIZE = 56;
@@ -290,8 +291,8 @@
   let snapTimer = 0;
   let memberReportUnsubscribe = null;
   let menuAvailabilityTimer = 0;
-  let donationLayer = null;
-  let donationReturnFocus = null;
+  let noticeLayer = null;
+  let noticeReturnFocus = null;
   let updateLayer = null;
   let updateReturnFocus = null;
   let updateCheckBusy = false;
@@ -613,10 +614,10 @@
     updateReturnFocus = fab;
 
     const layer = document.createElement('div');
-    layer.className = 'fa-donate-layer fa-update-layer';
+    layer.className = 'fa-modal-layer fa-update-layer';
     layer.innerHTML = `
-      <div class="fa-donate-dialog fa-update-dialog" role="dialog" aria-modal="true" aria-labelledby="fa-update-title" aria-describedby="fa-update-desc">
-        <button class="fa-donate-close" type="button" aria-label="关闭更新提示">✕</button>
+      <div class="fa-modal-dialog fa-update-dialog" role="dialog" aria-modal="true" aria-labelledby="fa-update-title" aria-describedby="fa-update-desc">
+        <button class="fa-modal-close" type="button" aria-label="关闭更新提示">✕</button>
         <div class="fa-update-icon" aria-hidden="true">
           <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 16V4m0 0L7 9m5-5 5 5M5 20h14"/></svg>
         </div>
@@ -634,7 +635,7 @@
     const desc = layer.querySelector('.fa-update-desc');
     const versions = layer.querySelector('.fa-update-versions');
     const actions = layer.querySelector('.fa-update-actions');
-    const closeButton = layer.querySelector('.fa-donate-close');
+    const closeButton = layer.querySelector('.fa-modal-close');
     const addButton = (label, primary, handler) => {
       const button = document.createElement('button');
       button.type = 'button';
@@ -728,26 +729,26 @@
     }
   }
 
-  function donationQrSource() {
+  function rewardQrSource() {
     try {
       if (typeof GM_getResourceURL === 'function') {
-        const resourceUrl = GM_getResourceURL(DONATE_QR_RESOURCE_NAME);
+        const resourceUrl = GM_getResourceURL(REWARD_QR_RESOURCE_NAME);
         if (resourceUrl) return resourceUrl;
       }
     } catch (err) {
-      console.warn('[FoxBili助手] 微信打赏码资源读取失败，已改用在线地址', err);
+      console.warn('[FoxBili助手] 微信赞赏码资源读取失败，已改用在线地址', err);
     }
-    return DONATE_QR_FALLBACK_URL;
+    return REWARD_QR_FALLBACK_URL;
   }
 
-  function closeDonationModal() {
-    if (!donationLayer) return;
-    const oldLayer = donationLayer;
-    donationLayer = null;
+  function closeNoticeModal() {
+    if (!noticeLayer) return;
+    const oldLayer = noticeLayer;
+    noticeLayer = null;
     oldLayer.classList.remove('open');
     setTimeout(() => oldLayer.remove(), 180);
-    const target = donationReturnFocus;
-    donationReturnFocus = null;
+    const target = noticeReturnFocus;
+    noticeReturnFocus = null;
     if (target && target.isConnected && typeof target.focus === 'function') {
       try {
         target.focus({ preventScroll: true });
@@ -757,50 +758,82 @@
     }
   }
 
-  function openDonationModal() {
-    if (!root || !fab || donationLayer) return;
+  function acknowledgeNotice() {
+    try {
+      if (typeof GM_setValue === 'function') GM_setValue(NOTICE_ACK_KEY, VERSION);
+    } catch (err) {
+      console.warn('[FoxBili助手] 使用须知确认状态保存失败', err);
+    }
+    closeNoticeModal();
+  }
+
+  function openNoticeModal() {
+    if (!root || !fab || noticeLayer) return;
     if (panelOpen) closePanel();
-    donationReturnFocus = fab;
+    noticeReturnFocus = fab;
 
     const layer = document.createElement('div');
-    layer.className = 'fa-donate-layer';
+    layer.className = 'fa-modal-layer fa-notice-layer';
     layer.innerHTML = `
-      <div class="fa-donate-dialog" role="dialog" aria-modal="true" aria-labelledby="fa-donate-title" aria-describedby="fa-donate-desc">
-        <button class="fa-donate-close" type="button" aria-label="关闭微信打赏码">✕</button>
-        <div class="fa-donate-icon" aria-hidden="true">
-          <svg viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d="M8 1.314C12.438-3.248 23.534 4.735 8 15-7.534 4.736 3.562-3.248 8 1.314z"/></svg>
+      <div class="fa-modal-dialog fa-notice-dialog" role="dialog" aria-modal="true" aria-labelledby="fa-notice-title" aria-describedby="fa-notice-lead">
+        <div class="fa-notice-head">
+          <div class="fa-notice-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 3 4.5 6v5.5c0 4.4 3.1 7.8 7.5 9.5 4.4-1.7 7.5-5.1 7.5-9.5V6L12 3Z"/><path d="M12 8v5"/><path d="M12 16.5h.01"/></svg>
+          </div>
+          <div class="fa-notice-heading">
+            <h2 class="fa-notice-title" id="fa-notice-title">使用须知</h2>
+            <p class="fa-notice-subtitle" id="fa-notice-lead">使用前请仔细阅读以下内容</p>
+          </div>
         </div>
-        <h2 class="fa-donate-title" id="fa-donate-title">微信打赏</h2>
-        <p class="fa-donate-desc" id="fa-donate-desc">Vide Coding一整套差不多花了60块软妹币</p>
-        <p class="fa-donate-desc" id="fa-donate-desc">真心希望 FoxBili 能帮到了你，欢迎打赏支持</p>
-        <figure class="fa-donate-qr">
-          <img alt="微信打赏二维码" draggable="false">
-        </figure>
-        <p class="fa-donate-foot">感谢支持 · 随心就好</p>
+        <div class="fa-notice-body" tabindex="0">
+          <p>FoxBili 是第三方开源辅助脚本，仅供个人学习、研究和技术参考，与粉笔官方无隶属、合作或授权关系。</p>
+          <h3>使用风险与免责声明</h3>
+          <p>脚本可能修改页面展示、读取站内数据或调用站内接口，可能随官方调整而失效，也可能与平台用户协议、规则或相关版权要求冲突。使用前请自行评估并遵守法律法规及平台规则。因安装、使用或无法使用脚本造成的账号限制、数据丢失、成绩或数据异常及其他损失，由使用者自行承担。</p>
+          <p>脚本按“现状”提供，不保证可用性、准确性、及时性或持续维护，也不对学习、考试结果作任何承诺。如不同意以上内容，请停止使用并卸载。</p>
+          <h3>不得滥用</h3>
+          <p>不得利用本脚本批量抓取、自动化刷题或刷量、绕过付费或权限限制、攻击或干扰平台服务、传播违法侵权内容、冒充官方或误导他人，以及从事其他违反法律法规、平台规则或公序良俗的行为。请合理使用，尊重平台和内容版权。</p>
+          <h3>开源协议</h3>
+          <p>本项目采用 AGPL-3.0-only：复制、修改、分发或通过网络向用户提供修改版时，须保留版权与许可声明、提供对应完整源码，并遵守协议的相应义务；第三方组件（如 SnapDOM）遵循各自许可证。完整条款见<a class="fa-notice-link" href="https://github.com/zeemood/tampermonkey-scripts" target="_blank" rel="noopener noreferrer">GitHub 仓库</a>。</p>
+        </div>
+        <div class="fa-notice-reward">
+          <p>如果它确实帮到了你，可在完全自愿的前提下扫码赞赏。赞赏不购买功能或服务，也不构成任何承诺。</p>
+          <figure class="fa-notice-qr">
+            <img alt="微信赞赏码" draggable="false">
+          </figure>
+        </div>
+        <button class="fa-notice-ack" type="button">知道了</button>
       </div>
     `;
-    layer.querySelector('.fa-donate-qr img').src = donationQrSource();
-    const closeButton = layer.querySelector('.fa-donate-close');
-    closeButton.addEventListener('click', closeDonationModal);
-    layer.addEventListener('click', (event) => {
-      if (event.target === layer) closeDonationModal();
-    });
+    layer.querySelector('.fa-notice-qr img').src = rewardQrSource();
+    const acknowledgeButton = layer.querySelector('.fa-notice-ack');
+    acknowledgeButton.addEventListener('click', acknowledgeNotice);
     layer.addEventListener('keydown', (event) => {
       if (event.key === 'Escape') {
         event.preventDefault();
         event.stopPropagation();
-        closeDonationModal();
       } else if (event.key === 'Tab') {
         event.preventDefault();
-        closeButton.focus();
+        acknowledgeButton.focus();
       }
     });
 
     root.appendChild(layer);
-    donationLayer = layer;
+    noticeLayer = layer;
     void layer.offsetWidth;
     layer.classList.add('open');
-    closeButton.focus({ preventScroll: true });
+    acknowledgeButton.focus({ preventScroll: true });
+  }
+
+  function maybeShowNotice() {
+    let acknowledgedVersion = '';
+    try {
+      if (typeof GM_getValue === 'function') {
+        acknowledgedVersion = String(GM_getValue(NOTICE_ACK_KEY, '') || '');
+      }
+    } catch (err) {
+      console.warn('[FoxBili助手] 使用须知确认状态读取失败', err);
+    }
+    if (acknowledgedVersion !== String(VERSION)) openNoticeModal();
   }
 
   function openPanel() {
@@ -865,8 +898,8 @@
             <span class="fa-feature-name">WebDAV设置</span>
             <span class="fa-chevron" aria-hidden="true">›</span>
           </button>
-          <button class="fa-feature-row fa-action" type="button" data-action="donate" aria-label="捐赠支持（打开微信打赏码）" data-title="捐赠支持">
-            <span class="fa-feature-name">捐赠支持</span>
+          <button class="fa-feature-row fa-action" type="button" data-action="notice" aria-label="使用须知（查看使用风险、免责声明与开源协议）" data-title="使用须知">
+            <span class="fa-feature-name">使用须知</span>
             <span class="fa-chevron" aria-hidden="true">›</span>
           </button>
           <button class="fa-feature-row fa-action" type="button" data-action="update" aria-label="检查更新" data-title="检查更新">
@@ -931,7 +964,7 @@
       closePanel();
       if (module && typeof module.openSettings === 'function') module.openSettings();
     });
-    panel.querySelector('[data-action="donate"]').addEventListener('click', openDonationModal);
+    panel.querySelector('[data-action="notice"]').addEventListener('click', openNoticeModal);
     const updateButton = panel.querySelector('[data-action="update"]');
     updateButton.addEventListener('click', () => {
       void checkForUpdates(updateButton);
@@ -1135,6 +1168,7 @@
     syncTiCopier(isTiCopierEnabled());
     syncHoverDict(isHoverDictEnabled());
     syncSolutionVideoHider(isSolutionVideoHiderEnabled());
+    maybeShowNotice();
   }
 
   function boot() {

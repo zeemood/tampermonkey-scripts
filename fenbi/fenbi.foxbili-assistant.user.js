@@ -1,10 +1,10 @@
 // ==UserScript==
 // @name         FoxBili助手
 // @namespace    local.foxbili.assistant
-// @version      0.9.66
+// @version      0.9.67
 // @description  FoxBili助手：悬浮按钮、题目纯文本/图片复制与 AI 侧栏联动、隐藏解析视频、专注模式、划词查词（触屏选中后点按查词）、生词本、题目收藏、精简试卷打印、复盘报告、会员模考报告入口
-// @updateURL    https://cdn.jsdelivr.net/gh/zeemood/tampermonkey-scripts@main/fenbi/fenbi.foxbili-assistant.user.js
-// @downloadURL  https://cdn.jsdelivr.net/gh/zeemood/tampermonkey-scripts@main/fenbi/fenbi.foxbili-assistant.user.js
+// @updateURL    https://v4.gh-proxy.org/https://github.com/zeemood/tampermonkey-scripts/blob/main/fenbi/fenbi.foxbili-assistant.user.js
+// @downloadURL  https://v4.gh-proxy.org/https://github.com/zeemood/tampermonkey-scripts/blob/main/fenbi/fenbi.foxbili-assistant.user.js
 // @match        https://spa.fenbi.com/*
 // @match        https://www.fenbi.com/spa/tiku/*
 // @match        https://depot.fenbi.com/*
@@ -35,7 +35,7 @@
 // @connect      search.people.cn
 // @connect      dav.jianguoyun.com
 // @connect      *
-// @resource     foxbiliAssistantCss https://cdn.jsdelivr.net/gh/zeemood/tampermonkey-scripts@main/fenbi/styles/foxbili-assistant.css?v=0.9.66
+// @resource     foxbiliAssistantCss https://v4.gh-proxy.org/https://raw.githubusercontent.com/zeemood/tampermonkey-scripts/main/fenbi/styles/foxbili-assistant.css?v=0.9.67
 // @resource     foxbiliTiCopierCss https://cdn.jsdelivr.net/gh/zeemood/tampermonkey-scripts@306021554b41b4ca94ef842e25a7365239a39a18/fenbi/styles/ti-copier.css
 // @resource     foxbiliWebdavCss https://cdn.jsdelivr.net/gh/zeemood/tampermonkey-scripts@306021554b41b4ca94ef842e25a7365239a39a18/fenbi/styles/webdav.css
 // @resource     foxbiliHoverDictCss https://cdn.jsdelivr.net/gh/zeemood/tampermonkey-scripts@306021554b41b4ca94ef842e25a7365239a39a18/fenbi/styles/hover-dict.css
@@ -44,7 +44,7 @@
 // @resource     foxbiliQuestionSelectorCss https://cdn.jsdelivr.net/gh/zeemood/tampermonkey-scripts@306021554b41b4ca94ef842e25a7365239a39a18/fenbi/styles/question-selector.css
 // @resource     foxbiliFocusPracticeCss https://cdn.jsdelivr.net/gh/zeemood/tampermonkey-scripts@306021554b41b4ca94ef842e25a7365239a39a18/fenbi/styles/focus-practice.css
 // @resource     foxbiliReviewReportCss https://cdn.jsdelivr.net/gh/zeemood/tampermonkey-scripts@306021554b41b4ca94ef842e25a7365239a39a18/fenbi/styles/review-report.css
-// @resource     foxbiliWechatRewardQr https://cdn.jsdelivr.net/gh/zeemood/tampermonkey-scripts@main/fenbi/assets/wechat-donate.png?v=0.9.66
+// @resource     foxbiliWechatRewardQr https://v4.gh-proxy.org/https://raw.githubusercontent.com/zeemood/tampermonkey-scripts/main/fenbi/assets/wechat-donate.png?v=0.9.67
 // @license      AGPL-3.0-only
 // @noframes
 // ==/UserScript==
@@ -59,20 +59,18 @@
         return String(GM_info.script.version);
       }
     } catch (err) { /* 使用内置版本号兜底 */ }
-    return '0.9.66';
+    return '0.9.67';
   })();
-  const UPDATE_RAW_URL = 'https://raw.githubusercontent.com/zeemood/tampermonkey-scripts/main/fenbi/fenbi.foxbili-assistant.user.js';
-  const UPDATE_SCRIPT_URL = UPDATE_RAW_URL;
+  // jsDelivr 的 @main 可能长时间返回旧缓存；版本检查、更新页和主样式统一走已验证可达的 gh-proxy。
+  const UPDATE_SCRIPT_URL = 'https://v4.gh-proxy.org/https://github.com/zeemood/tampermonkey-scripts/blob/main/fenbi/fenbi.foxbili-assistant.user.js';
   const UPDATE_VERSION_SOURCES = [
-    { url: UPDATE_RAW_URL, kind: 'text' },
-    { url: 'https://cdn.jsdelivr.net/gh/zeemood/tampermonkey-scripts@main/fenbi/fenbi.foxbili-assistant.user.js', kind: 'text' },
-    { url: 'https://api.github.com/repos/zeemood/tampermonkey-scripts/contents/fenbi/fenbi.foxbili-assistant.user.js?ref=main', kind: 'github' },
+    { url: UPDATE_SCRIPT_URL, kind: 'text' },
   ];
   const AUTO_UPDATE_CHECK_DELAY = 1800;
   const AUTO_UPDATE_CHECK_INTERVAL = 30 * 60 * 1000;
   const NOTICE_ACK_KEY = 'fa.notice.acknowledged-version';
   const REWARD_QR_RESOURCE_NAME = 'foxbiliWechatRewardQr';
-  const REWARD_QR_FALLBACK_URL = 'https://raw.githubusercontent.com/zeemood/tampermonkey-scripts/main/fenbi/assets/wechat-donate.png?v=' + VERSION;
+  const REWARD_QR_FALLBACK_URL = 'https://v4.gh-proxy.org/https://raw.githubusercontent.com/zeemood/tampermonkey-scripts/main/fenbi/assets/wechat-donate.png?v=' + VERSION;
   const LEGACY_BRAND = String.fromCharCode(101, 108, 105, 101, 110);
   const POS_KEY = 'fa-fab-position-v1';
   const FAB_SIZE = 56;

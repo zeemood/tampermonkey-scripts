@@ -59,7 +59,7 @@
         return String(GM_info.script.version);
       }
     } catch (err) { /* 使用内置版本号兜底 */ }
-    return '0.9.69';
+    return '0.9.70';
   })();
   // jsDelivr 的 @main 可能长时间返回旧缓存；版本检查、更新页和主样式统一走已验证可达的 gh-proxy。
   const UPDATE_SCRIPT_URL = 'https://v4.gh-proxy.org/https://github.com/zeemood/tampermonkey-scripts/blob/main/fenbi/fenbi.foxbili-assistant.user.js';

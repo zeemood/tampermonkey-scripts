@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         FoxBili助手
 // @namespace    local.foxbili.assistant
-// @version      0.9.64
+// @version      0.9.65
 // @description  FoxBili助手：悬浮按钮、题目纯文本/图片复制与 AI 侧栏联动、隐藏解析视频、专注模式、划词查词（触屏选中后点按查词）、生词本、题目收藏、精简试卷打印、复盘报告、会员模考报告入口
 // @updateURL    https://cdn.jsdelivr.net/gh/zeemood/tampermonkey-scripts@main/fenbi/fenbi.foxbili-assistant.user.js
 // @downloadURL  https://cdn.jsdelivr.net/gh/zeemood/tampermonkey-scripts@main/fenbi/fenbi.foxbili-assistant.user.js
@@ -35,7 +35,7 @@
 // @connect      search.people.cn
 // @connect      dav.jianguoyun.com
 // @connect      *
-// @resource     foxbiliAssistantCss https://cdn.jsdelivr.net/gh/zeemood/tampermonkey-scripts@306021554b41b4ca94ef842e25a7365239a39a18/fenbi/styles/foxbili-assistant.css
+// @resource     foxbiliAssistantCss https://cdn.jsdelivr.net/gh/zeemood/tampermonkey-scripts@f27ad69e7c92b4f54534ac4645be0715e0bb30e2/fenbi/styles/foxbili-assistant.css
 // @resource     foxbiliTiCopierCss https://cdn.jsdelivr.net/gh/zeemood/tampermonkey-scripts@306021554b41b4ca94ef842e25a7365239a39a18/fenbi/styles/ti-copier.css
 // @resource     foxbiliWebdavCss https://cdn.jsdelivr.net/gh/zeemood/tampermonkey-scripts@306021554b41b4ca94ef842e25a7365239a39a18/fenbi/styles/webdav.css
 // @resource     foxbiliHoverDictCss https://cdn.jsdelivr.net/gh/zeemood/tampermonkey-scripts@306021554b41b4ca94ef842e25a7365239a39a18/fenbi/styles/hover-dict.css
@@ -59,7 +59,7 @@
         return String(GM_info.script.version);
       }
     } catch (err) { /* 使用内置版本号兜底 */ }
-    return '0.9.64';
+    return '0.9.65';
   })();
   const UPDATE_RAW_URL = 'https://raw.githubusercontent.com/zeemood/tampermonkey-scripts/main/fenbi/fenbi.foxbili-assistant.user.js';
   const UPDATE_SCRIPT_URL = UPDATE_RAW_URL;
@@ -68,6 +68,8 @@
     { url: 'https://cdn.jsdelivr.net/gh/zeemood/tampermonkey-scripts@main/fenbi/fenbi.foxbili-assistant.user.js', kind: 'text' },
     { url: 'https://api.github.com/repos/zeemood/tampermonkey-scripts/contents/fenbi/fenbi.foxbili-assistant.user.js?ref=main', kind: 'github' },
   ];
+  const AUTO_UPDATE_CHECK_DELAY = 1800;
+  const AUTO_UPDATE_CHECK_INTERVAL = 30 * 60 * 1000;
   const NOTICE_ACK_KEY = 'fa.notice.acknowledged-version';
   const REWARD_QR_RESOURCE_NAME = 'foxbiliWechatRewardQr';
   const REWARD_QR_FALLBACK_URL = 'https://raw.githubusercontent.com/zeemood/tampermonkey-scripts/main/fenbi/assets/wechat-donate.png?v=' + VERSION;
@@ -296,6 +298,8 @@
   let updateLayer = null;
   let updateReturnFocus = null;
   let updateCheckBusy = false;
+  let autoUpdateInitialTimer = 0;
+  let autoUpdateTimer = 0;
 
   function viewport() {
     return {
@@ -699,8 +703,18 @@
     focusTarget.focus({ preventScroll: true });
   }
 
-  async function checkForUpdates(trigger) {
+  function setAvailableUpdate(version) {
+    const hasUpdate = !!version && compareUpdateVersions(version, VERSION) > 0;
+    if (!fab) return;
+    const dot = fab.querySelector('.fa-fab-dot');
+    if (dot) dot.hidden = !hasUpdate;
+    if (hasUpdate) fab.dataset.updateAvailable = String(version);
+    else delete fab.dataset.updateAvailable;
+  }
+
+  async function checkForUpdates(trigger, options) {
     if (updateCheckBusy) return;
+    const silent = !!(options && options.silent);
     updateCheckBusy = true;
     const label = trigger ? trigger.querySelector('.fa-feature-name') : null;
     const originalLabel = label ? label.textContent : '';
@@ -711,14 +725,12 @@
     if (label) label.textContent = '正在检查更新…';
     try {
       const latestVersion = await fetchLatestVersion();
-      if (compareUpdateVersions(latestVersion, VERSION) > 0) {
-        openUpdateModal('new', latestVersion);
-      } else {
-        openUpdateModal('latest', latestVersion);
-      }
+      const hasUpdate = compareUpdateVersions(latestVersion, VERSION) > 0;
+      setAvailableUpdate(hasUpdate ? latestVersion : '');
+      if (!silent) openUpdateModal(hasUpdate ? 'new' : 'latest', latestVersion);
     } catch (err) {
       console.warn('[FoxBili助手] 检查更新失败', err);
-      openUpdateModal('error', '');
+      if (!silent) openUpdateModal('error', '');
     } finally {
       updateCheckBusy = false;
       if (label) label.textContent = originalLabel;
@@ -727,6 +739,17 @@
         trigger.removeAttribute('aria-busy');
       }
     }
+  }
+
+  function startAutoUpdateWatch() {
+    if (autoUpdateTimer || autoUpdateInitialTimer) return;
+    autoUpdateInitialTimer = setTimeout(() => {
+      autoUpdateInitialTimer = 0;
+      void checkForUpdates(null, { silent: true });
+    }, AUTO_UPDATE_CHECK_DELAY);
+    autoUpdateTimer = setInterval(() => {
+      void checkForUpdates(null, { silent: true });
+    }, AUTO_UPDATE_CHECK_INTERVAL);
   }
 
   function rewardQrSource() {
@@ -1052,7 +1075,7 @@
         <img class="fa-fab-art fa-fab-art--fox" src="${FAB_FOX_SRC}" alt="" draggable="false">
       </span>
       <span class="fa-fab-burst" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></span>
-      <span class="fa-fab-dot" aria-hidden="true"></span>
+      <span class="fa-fab-dot" aria-hidden="true" hidden></span>
     `;
 
     fab.addEventListener('pointerdown', (event) => {
@@ -1169,6 +1192,7 @@
     syncHoverDict(isHoverDictEnabled());
     syncSolutionVideoHider(isSolutionVideoHiderEnabled());
     maybeShowNotice();
+    startAutoUpdateWatch();
   }
 
   function boot() {

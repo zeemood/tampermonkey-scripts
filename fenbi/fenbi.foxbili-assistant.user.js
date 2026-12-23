@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         FoxBili助手
 // @namespace    local.foxbili.assistant
-// @version      0.9.57
+// @version      0.9.58
 // @description  FoxBili助手：悬浮按钮、题目纯文本/图片复制与 AI 侧栏联动、隐藏解析视频、专注模式、划词查词（触屏选中后点按查词）、生词本、题目收藏、精简试卷打印、复盘报告、会员模考报告入口
 // @updateURL    https://gh-proxy.org/https://raw.githubusercontent.com/zeemood/tampermonkey-scripts/main/fenbi/fenbi.foxbili-assistant.user.js
 // @downloadURL  https://gh-proxy.org/https://raw.githubusercontent.com/zeemood/tampermonkey-scripts/main/fenbi/fenbi.foxbili-assistant.user.js
@@ -33,7 +33,7 @@
 // @connect      search.people.cn
 // @connect      dav.jianguoyun.com
 // @connect      *
-// @resource     foxbiliAssistantCss https://gh-proxy.org/https://github.com/zeemood/tampermonkey-scripts/blob/main/fenbi/styles/foxbili-assistant.css?v=0.9.57
+// @resource     foxbiliAssistantCss https://gh-proxy.org/https://github.com/zeemood/tampermonkey-scripts/blob/main/fenbi/styles/foxbili-assistant.css?v=0.9.58
 // @resource     foxbiliTiCopierCss https://gh-proxy.org/https://github.com/zeemood/tampermonkey-scripts/blob/main/fenbi/styles/ti-copier.css
 // @resource     foxbiliWebdavCss https://gh-proxy.org/https://github.com/zeemood/tampermonkey-scripts/blob/main/fenbi/styles/webdav.css
 // @resource     foxbiliHoverDictCss https://gh-proxy.org/https://github.com/zeemood/tampermonkey-scripts/blob/main/fenbi/styles/hover-dict.css?v=0.9.38
@@ -50,7 +50,7 @@
   'use strict';
 
   const HOST_ID = 'foxbili-assistant-host';
-  const VERSION = '0.9.57';
+  const VERSION = '0.9.58';
   const UPDATE_SCRIPT_URL = 'https://gh-proxy.org/https://raw.githubusercontent.com/zeemood/tampermonkey-scripts/main/fenbi/fenbi.foxbili-assistant.user.js';
   const LEGACY_BRAND = String.fromCharCode(101, 108, 105, 101, 110);
   const POS_KEY = 'fa-fab-position-v1';
@@ -271,6 +271,7 @@
   let suppressClickTimer = 0;
   let snapTimer = 0;
   let memberReportUnsubscribe = null;
+  let menuAvailabilityTimer = 0;
 
   function viewport() {
     return {
@@ -356,16 +357,138 @@
     panel.style.transformOrigin = origin;
   }
 
-  function updateMemberReportAction() {
+  function hasQuestionDom() {
+    try {
+      return !!document.querySelector('app-ti, .ti');
+    } catch (err) {
+      return false;
+    }
+  }
+
+  function onFocusPracticePage() {
+    const path = location.pathname + location.hash;
+    return /\/ti\/exam\/exercise\//.test(path) ||
+      /\/exam\/practice(?:\/|$)/.test(path) ||
+      /\/ti\/memorize\//.test(path) ||
+      /\/ti\/exam\/solution\//.test(path) ||
+      /\/(?:report\/)?exam\/(?:ke\/)?solution\//.test(path);
+  }
+
+  function menuAvailabilitySnapshot() {
+    const solution = /\/ti\/exam\/solution\//.test(location.pathname);
+    let reviewKey = null;
+    if (solution) {
+      const review = moduleApi('reviewReport');
+      if (review && typeof review.extractExerciseKey === 'function') {
+        try { reviewKey = review.extractExerciseKey(location.href); } catch (err) { reviewKey = null; }
+      }
+    }
+    const scoreTools = moduleApi('examScoreTools');
+    const memberState = scoreTools && scoreTools._state ? scoreTools._state : {};
+    const memberUrl = scoreTools && typeof scoreTools.getMemberReportUrl === 'function'
+      ? scoreTools.getMemberReportUrl()
+      : null;
+    const questions = hasQuestionDom();
+    return {
+      tiCopier: /\/ti\/exam\/(?:solution|exercise)\//.test(location.pathname),
+      solution,
+      questions,
+      focus: onFocusPracticePage() || questions,
+      reviewKey,
+      memberUrl: solution ? memberUrl : null,
+      memberLoading: !!(solution && memberState.loading),
+    };
+  }
+
+  function availabilityForMenuControl(control, snapshot) {
+    const feature = control.getAttribute('data-feature');
+    const action = control.getAttribute('data-action');
+    const available = { available: true };
+    const unavailable = (reason) => ({ available: false, reason });
+
+    if (feature === 'ti-copier') {
+      if (!moduleApi('tiCopier')) return unavailable('复制题目模块未加载');
+      return snapshot.tiCopier ? available : unavailable('仅做题或解析页可用');
+    }
+    if (feature === 'hover-dict') {
+      return moduleApi('hoverDict') ? available : unavailable('划词查词模块未加载');
+    }
+    if (feature === 'solution-video-hider') {
+      if (!moduleApi('solutionVideoHider')) return unavailable('隐藏解析视频模块未加载');
+      return snapshot.solution ? available : unavailable('仅在解析页可用');
+    }
+    if (action === 'wordbook') {
+      return moduleApi('hoverDict') ? available : unavailable('生词本模块未加载');
+    }
+    if (action === 'question-collect') {
+      if (!moduleApi('questionCollector')) return unavailable('题目收藏模块未加载');
+      return snapshot.questions ? available : unavailable('当前页面没有可收藏的题目');
+    }
+    if (action === 'review-report') {
+      if (!moduleApi('reviewReport')) return unavailable('复盘报告模块未加载');
+      return snapshot.reviewKey ? available : unavailable('仅在解析页可用');
+    }
+    if (action === 'member-report') {
+      if (!moduleApi('examScoreTools')) return unavailable('会员模考报告模块未加载');
+      if (!snapshot.solution) return unavailable('当前页面没有会员模考报告链接');
+      if (snapshot.memberUrl) return available;
+      if (snapshot.memberLoading) return { available: false, loading: true, reason: '正在读取会员模考报告链接…' };
+      return unavailable('当前页面没有会员模考报告链接');
+    }
+    if (action === 'focus-practice') {
+      if (!moduleApi('focusPractice')) return unavailable('专注模式模块未加载');
+      return snapshot.focus ? available : unavailable('当前页面没有可专注练习的题目');
+    }
+    if (action === 'print-layout') {
+      if (!moduleApi('printLayout')) return unavailable('试卷打印模块未加载');
+      return snapshot.questions ? available : unavailable('当前页面没有可打印的题目');
+    }
+    if (action === 'webdav') {
+      return moduleApi('webdav') ? available : unavailable('WebDAV 模块未加载');
+    }
+    return available;
+  }
+
+  function updateMenuAvailability() {
     if (!panel) return;
-    const button = panel.querySelector('[data-action="member-report"]');
-    if (!button) return;
-    const module = moduleApi('examScoreTools');
-    const url = module && typeof module.getMemberReportUrl === 'function' ? module.getMemberReportUrl() : null;
-    const available = !!url;
-    button.disabled = !available;
-    button.setAttribute('aria-disabled', String(!available));
-    button.title = available ? '打开本场会员模考报告' : '当前页面没有会员模考报告链接';
+    const snapshot = menuAvailabilitySnapshot();
+    panel.querySelectorAll('[data-feature], [data-action]').forEach((control) => {
+      const row = control.closest('.fa-feature-row');
+      if (!row) return;
+      const state = availabilityForMenuControl(control, snapshot);
+      const enabled = state.available;
+      control.disabled = !enabled;
+      control.setAttribute('aria-disabled', String(!enabled));
+      row.classList.toggle('is-disabled', !enabled);
+      row.setAttribute('aria-disabled', String(!enabled));
+      const badge = row.querySelector('.fa-unavailable');
+      if (badge) {
+        badge.hidden = enabled;
+        badge.textContent = state.loading ? '读取中…' : '本页不可用';
+      }
+      const defaultTitle = control.getAttribute('data-title') || '';
+      if (enabled) {
+        if (defaultTitle) control.title = defaultTitle;
+        else control.removeAttribute('title');
+      } else {
+        control.title = state.reason || '当前页面暂不可用';
+      }
+    });
+  }
+
+  function startMenuAvailabilityWatch() {
+    if (menuAvailabilityTimer) clearInterval(menuAvailabilityTimer);
+    updateMenuAvailability();
+    menuAvailabilityTimer = setInterval(() => {
+      if (!panelOpen || !panel) return;
+      updateMenuAvailability();
+    }, 250);
+  }
+
+  function stopMenuAvailabilityWatch() {
+    if (!menuAvailabilityTimer) return;
+    clearInterval(menuAvailabilityTimer);
+    menuAvailabilityTimer = 0;
   }
 
   function openPanel() {
@@ -391,47 +514,47 @@
       <div class="fa-body">
         <div class="fa-feature-list">
           <div class="fa-feature-row">
-            <span class="fa-feature-name">复制题目</span>
-            <button class="fa-switch" type="button" role="switch" data-feature="ti-copier" aria-label="复制题目" aria-checked="${copyEnabled}"><span class="fa-switch-thumb" aria-hidden="true"></span></button>
+            <span class="fa-feature-label"><span class="fa-feature-name">复制题目</span><span class="fa-unavailable" hidden>本页不可用</span></span>
+            <button class="fa-switch" type="button" role="switch" data-feature="ti-copier" aria-label="复制题目" aria-checked="${copyEnabled}" data-title="复制题目"><span class="fa-switch-thumb" aria-hidden="true"></span></button>
           </div>
           <div class="fa-feature-row">
-            <span class="fa-feature-name">划词查词</span>
-            <button class="fa-switch" type="button" role="switch" data-feature="hover-dict" aria-label="划词查词" aria-checked="${dictEnabled}"><span class="fa-switch-thumb" aria-hidden="true"></span></button>
+            <span class="fa-feature-label"><span class="fa-feature-name">划词查词</span><span class="fa-unavailable" hidden>本页不可用</span></span>
+            <button class="fa-switch" type="button" role="switch" data-feature="hover-dict" aria-label="划词查词" aria-checked="${dictEnabled}" data-title="划词查词"><span class="fa-switch-thumb" aria-hidden="true"></span></button>
           </div>
           <div class="fa-feature-row">
-            <span class="fa-feature-name">隐藏解析视频</span>
-            <button class="fa-switch" type="button" role="switch" data-feature="solution-video-hider" aria-label="隐藏解析视频" aria-checked="${videoHiderEnabled}"><span class="fa-switch-thumb" aria-hidden="true"></span></button>
+            <span class="fa-feature-label"><span class="fa-feature-name">隐藏解析视频</span><span class="fa-unavailable" hidden>本页不可用</span></span>
+            <button class="fa-switch" type="button" role="switch" data-feature="solution-video-hider" aria-label="隐藏解析视频" aria-checked="${videoHiderEnabled}" data-title="隐藏解析视频"><span class="fa-switch-thumb" aria-hidden="true"></span></button>
           </div>
-          <button class="fa-feature-row fa-action" type="button" data-action="wordbook">
-            <span class="fa-feature-name">生词本</span>
+          <button class="fa-feature-row fa-action" type="button" data-action="wordbook" data-title="打开生词本">
+            <span class="fa-feature-label"><span class="fa-feature-name">生词本</span><span class="fa-unavailable" hidden>本页不可用</span></span>
             <span class="fa-chevron" aria-hidden="true">›</span>
           </button>
-          <button class="fa-feature-row fa-action" type="button" data-action="question-collect">
-            <span class="fa-feature-name">题目收藏</span>
+          <button class="fa-feature-row fa-action" type="button" data-action="question-collect" data-title="打开题目收藏">
+            <span class="fa-feature-label"><span class="fa-feature-name">题目收藏</span><span class="fa-unavailable" hidden>本页不可用</span></span>
             <span class="fa-chevron" aria-hidden="true">›</span>
           </button>
-          <button class="fa-feature-row fa-action" type="button" data-action="review-report">
-            <span class="fa-feature-name">复盘报告</span>
+          <button class="fa-feature-row fa-action" type="button" data-action="review-report" data-title="打开复盘报告">
+            <span class="fa-feature-label"><span class="fa-feature-name">复盘报告</span><span class="fa-unavailable" hidden>本页不可用</span></span>
             <span class="fa-chevron" aria-hidden="true">›</span>
           </button>
-          <button class="fa-feature-row fa-action" type="button" data-action="member-report">
-            <span class="fa-feature-name">会员模考报告</span>
+          <button class="fa-feature-row fa-action" type="button" data-action="member-report" data-title="打开本场会员模考报告">
+            <span class="fa-feature-label"><span class="fa-feature-name">会员模考报告</span><span class="fa-unavailable" hidden>本页不可用</span></span>
             <span class="fa-chevron" aria-hidden="true">›</span>
           </button>
-          <button class="fa-feature-row fa-action" type="button" data-action="focus-practice">
-            <span class="fa-feature-name">专注模式</span>
+          <button class="fa-feature-row fa-action" type="button" data-action="focus-practice" data-title="打开专注模式">
+            <span class="fa-feature-label"><span class="fa-feature-name">专注模式</span><span class="fa-unavailable" hidden>本页不可用</span></span>
             <span class="fa-chevron" aria-hidden="true">›</span>
           </button>
-          <button class="fa-feature-row fa-action" type="button" data-action="print-layout">
-            <span class="fa-feature-name">试卷打印</span>
+          <button class="fa-feature-row fa-action" type="button" data-action="print-layout" data-title="打开试卷打印">
+            <span class="fa-feature-label"><span class="fa-feature-name">试卷打印</span><span class="fa-unavailable" hidden>本页不可用</span></span>
             <span class="fa-chevron" aria-hidden="true">›</span>
           </button>
-          <button class="fa-feature-row fa-action" type="button" data-action="webdav">
-            <span class="fa-feature-name">WebDAV设置</span>
+          <button class="fa-feature-row fa-action" type="button" data-action="webdav" data-title="打开 WebDAV 设置">
+            <span class="fa-feature-label"><span class="fa-feature-name">WebDAV设置</span><span class="fa-unavailable" hidden>本页不可用</span></span>
             <span class="fa-chevron" aria-hidden="true">›</span>
           </button>
-          <button class="fa-feature-row fa-action" type="button" data-action="update" aria-label="检查更新（在新窗口打开脚本链接）">
-            <span class="fa-feature-name">检查更新</span>
+          <button class="fa-feature-row fa-action" type="button" data-action="update" aria-label="检查更新（在新窗口打开脚本链接）" data-title="检查更新">
+            <span class="fa-feature-label"><span class="fa-feature-name">检查更新</span><span class="fa-unavailable" hidden>本页不可用</span></span>
             <span class="fa-chevron" aria-hidden="true">↗</span>
           </button>
         </div>
@@ -442,6 +565,7 @@
     panel.querySelector('.fa-close').addEventListener('click', closePanel);
     panel.querySelectorAll('.fa-switch').forEach((switchEl) => {
       switchEl.addEventListener('click', () => {
+        if (switchEl.disabled) return;
         const next = switchEl.getAttribute('aria-checked') !== 'true';
         switchEl.setAttribute('aria-checked', String(next));
         if (switchEl.getAttribute('data-feature') === 'ti-copier') {
@@ -497,10 +621,10 @@
     });
 
     root.appendChild(panel);
-    updateMemberReportAction();
+    startMenuAvailabilityWatch();
     const scoreTools = moduleApi('examScoreTools');
     if (scoreTools && typeof scoreTools.subscribe === 'function') {
-      memberReportUnsubscribe = scoreTools.subscribe(updateMemberReportAction);
+      memberReportUnsubscribe = scoreTools.subscribe(updateMenuAvailability);
     }
     layoutPanel();
     void panel.offsetWidth;
@@ -517,6 +641,7 @@
       memberReportUnsubscribe();
       memberReportUnsubscribe = null;
     }
+    stopMenuAvailabilityWatch();
     const oldPanel = panel;
     panel = null;
     fab.classList.remove('open');

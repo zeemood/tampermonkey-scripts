@@ -343,6 +343,14 @@
 
 .fa-feature-row + .fa-feature-row { border-top: 1px solid #f3f5f7; }
 
+.fa-feature-label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  flex: 1;
+}
+
 .fa-feature-name {
   min-width: 0;
   overflow: hidden;
@@ -353,6 +361,30 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+
+.fa-unavailable {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: #d9e0e8;
+  color: #526273;
+  font-size: 10px;
+  font-weight: 500;
+  line-height: 1.5;
+  white-space: nowrap;
+}
+
+.fa-unavailable[hidden] { display: none; }
+
+.fa-feature-row.is-disabled {
+  border-radius: 8px;
+  background: #e9edf1;
+  box-shadow: inset 3px 0 0 #a8b4c1, inset 0 0 0 1px #d6dde6;
+}
+
+.fa-feature-row.is-disabled .fa-feature-name { color: #748190; }
 
 .fa-action {
   width: 100%;
@@ -370,12 +402,12 @@
 
 .fa-action:disabled,
 .fa-action:disabled .fa-chevron {
-  color: #b7c0c9;
+  color: #7d8997;
   cursor: not-allowed;
 }
 
 .fa-action:disabled:hover,
-.fa-action:disabled:hover .fa-chevron { color: #b7c0c9; }
+.fa-action:disabled:hover .fa-chevron { color: #7d8997; }
 
 .fa-chevron {
   flex: none;
@@ -416,6 +448,18 @@ button.fa-switch .fa-switch-thumb {
 
 button.fa-switch[aria-checked="true"] { background: #00b578; }
 button.fa-switch[aria-checked="true"] .fa-switch-thumb { transform: translateX(16px); }
+
+button.fa-switch:disabled {
+  background: #d2d9e1;
+  cursor: not-allowed;
+}
+
+button.fa-switch:disabled .fa-switch-thumb {
+  opacity: .62;
+  box-shadow: none;
+}
+
+button.fa-switch:disabled[aria-checked="true"] { background: #98a9ba; }
 
 .fa-switch:focus-visible {
   outline: 2px solid rgba(0, 181, 120, .3);

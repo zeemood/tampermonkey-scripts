@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         FoxBili助手
 // @namespace    local.foxbili.assistant
-// @version      0.9.59
+// @version      0.9.60
 // @description  FoxBili助手：悬浮按钮、题目纯文本/图片复制与 AI 侧栏联动、隐藏解析视频、专注模式、划词查词（触屏选中后点按查词）、生词本、题目收藏、精简试卷打印、复盘报告、会员模考报告入口
 // @updateURL    https://gh-proxy.org/https://raw.githubusercontent.com/zeemood/tampermonkey-scripts/main/fenbi/fenbi.foxbili-assistant.user.js
 // @downloadURL  https://gh-proxy.org/https://raw.githubusercontent.com/zeemood/tampermonkey-scripts/main/fenbi/fenbi.foxbili-assistant.user.js
@@ -28,12 +28,13 @@
 // @grant        GM_setValue
 // @grant        GM_deleteValue
 // @grant        GM_getResourceText
+// @grant        GM_getResourceURL
 // @grant        GM_xmlhttpRequest
 // @connect      www.zdic.net
 // @connect      search.people.cn
 // @connect      dav.jianguoyun.com
 // @connect      *
-// @resource     foxbiliAssistantCss https://gh-proxy.org/https://github.com/zeemood/tampermonkey-scripts/blob/main/fenbi/styles/foxbili-assistant.css?v=0.9.59
+// @resource     foxbiliAssistantCss https://gh-proxy.org/https://github.com/zeemood/tampermonkey-scripts/blob/main/fenbi/styles/foxbili-assistant.css?v=0.9.60
 // @resource     foxbiliTiCopierCss https://gh-proxy.org/https://github.com/zeemood/tampermonkey-scripts/blob/main/fenbi/styles/ti-copier.css
 // @resource     foxbiliWebdavCss https://gh-proxy.org/https://github.com/zeemood/tampermonkey-scripts/blob/main/fenbi/styles/webdav.css
 // @resource     foxbiliHoverDictCss https://gh-proxy.org/https://github.com/zeemood/tampermonkey-scripts/blob/main/fenbi/styles/hover-dict.css?v=0.9.38
@@ -42,7 +43,8 @@
 // @resource     foxbiliQuestionSelectorCss https://gh-proxy.org/https://github.com/zeemood/tampermonkey-scripts/blob/main/fenbi/styles/question-selector.css
 // @resource     foxbiliFocusPracticeCss https://gh-proxy.org/https://github.com/zeemood/tampermonkey-scripts/blob/main/fenbi/styles/focus-practice.css?v=0.9.37
 // @resource     foxbiliReviewReportCss https://gh-proxy.org/https://github.com/zeemood/tampermonkey-scripts/blob/main/fenbi/styles/review-report.css?v=0.9.42
-// @license      MIT
+// @resource     foxbiliWechatDonateQr https://gh-proxy.org/https://raw.githubusercontent.com/zeemood/tampermonkey-scripts/main/fenbi/assets/wechat-donate.png?v=0.9.60
+// @license      AGPL-3.0-only
 // @noframes
 // ==/UserScript==
 
@@ -50,8 +52,10 @@
   'use strict';
 
   const HOST_ID = 'foxbili-assistant-host';
-  const VERSION = '0.9.59';
+  const VERSION = '0.9.60';
   const UPDATE_SCRIPT_URL = 'https://gh-proxy.org/https://raw.githubusercontent.com/zeemood/tampermonkey-scripts/main/fenbi/fenbi.foxbili-assistant.user.js';
+  const DONATE_QR_RESOURCE_NAME = 'foxbiliWechatDonateQr';
+  const DONATE_QR_FALLBACK_URL = 'https://gh-proxy.org/https://raw.githubusercontent.com/zeemood/tampermonkey-scripts/main/fenbi/assets/wechat-donate.png?v=' + VERSION;
   const LEGACY_BRAND = String.fromCharCode(101, 108, 105, 101, 110);
   const POS_KEY = 'fa-fab-position-v1';
   const FAB_SIZE = 56;
@@ -272,6 +276,8 @@
   let snapTimer = 0;
   let memberReportUnsubscribe = null;
   let menuAvailabilityTimer = 0;
+  let donationLayer = null;
+  let donationReturnFocus = null;
 
   function viewport() {
     return {
@@ -486,6 +492,80 @@
     menuAvailabilityTimer = 0;
   }
 
+  function donationQrSource() {
+    try {
+      if (typeof GM_getResourceURL === 'function') {
+        const resourceUrl = GM_getResourceURL(DONATE_QR_RESOURCE_NAME);
+        if (resourceUrl) return resourceUrl;
+      }
+    } catch (err) {
+      console.warn('[FoxBili助手] 微信打赏码资源读取失败，已改用在线地址', err);
+    }
+    return DONATE_QR_FALLBACK_URL;
+  }
+
+  function closeDonationModal() {
+    if (!donationLayer) return;
+    const oldLayer = donationLayer;
+    donationLayer = null;
+    oldLayer.classList.remove('open');
+    setTimeout(() => oldLayer.remove(), 180);
+    const target = donationReturnFocus;
+    donationReturnFocus = null;
+    if (target && target.isConnected && typeof target.focus === 'function') {
+      try {
+        target.focus({ preventScroll: true });
+      } catch (err) {
+        target.focus();
+      }
+    }
+  }
+
+  function openDonationModal() {
+    if (!root || !fab || donationLayer) return;
+    if (panelOpen) closePanel();
+    donationReturnFocus = fab;
+
+    const layer = document.createElement('div');
+    layer.className = 'fa-donate-layer';
+    layer.innerHTML = `
+      <div class="fa-donate-dialog" role="dialog" aria-modal="true" aria-labelledby="fa-donate-title" aria-describedby="fa-donate-desc">
+        <button class="fa-donate-close" type="button" aria-label="关闭微信打赏码">✕</button>
+        <div class="fa-donate-icon" aria-hidden="true">
+          <svg viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d="M8 1.314C12.438-3.248 23.534 4.735 8 15-7.534 4.736 3.562-3.248 8 1.314z"/></svg>
+        </div>
+        <h2 class="fa-donate-title" id="fa-donate-title">微信打赏</h2>
+        <p class="fa-donate-desc" id="fa-donate-desc">如果 FoxBili 帮到了你，欢迎打赏支持</p>
+        <figure class="fa-donate-qr">
+          <img alt="微信打赏二维码" draggable="false">
+        </figure>
+        <p class="fa-donate-foot">感谢支持 · 随心就好</p>
+      </div>
+    `;
+    layer.querySelector('.fa-donate-qr img').src = donationQrSource();
+    const closeButton = layer.querySelector('.fa-donate-close');
+    closeButton.addEventListener('click', closeDonationModal);
+    layer.addEventListener('click', (event) => {
+      if (event.target === layer) closeDonationModal();
+    });
+    layer.addEventListener('keydown', (event) => {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        event.stopPropagation();
+        closeDonationModal();
+      } else if (event.key === 'Tab') {
+        event.preventDefault();
+        closeButton.focus();
+      }
+    });
+
+    root.appendChild(layer);
+    donationLayer = layer;
+    void layer.offsetWidth;
+    layer.classList.add('open');
+    closeButton.focus({ preventScroll: true });
+  }
+
   function openPanel() {
     if (panelOpen || !root || !fab) return;
     panelOpen = true;
@@ -546,6 +626,10 @@
           </button>
           <button class="fa-feature-row fa-action" type="button" data-action="webdav" data-title="打开 WebDAV 设置">
             <span class="fa-feature-name">WebDAV设置</span>
+            <span class="fa-chevron" aria-hidden="true">›</span>
+          </button>
+          <button class="fa-feature-row fa-action" type="button" data-action="donate" aria-label="捐赠支持（打开微信打赏码）" data-title="捐赠支持">
+            <span class="fa-feature-name">捐赠支持</span>
             <span class="fa-chevron" aria-hidden="true">›</span>
           </button>
           <button class="fa-feature-row fa-action" type="button" data-action="update" aria-label="检查更新（在新窗口打开脚本链接）" data-title="检查更新">
@@ -610,6 +694,7 @@
       closePanel();
       if (module && typeof module.openSettings === 'function') module.openSettings();
     });
+    panel.querySelector('[data-action="donate"]').addEventListener('click', openDonationModal);
     panel.querySelector('[data-action="update"]').addEventListener('click', () => {
       closePanel();
       window.open(UPDATE_SCRIPT_URL, '_blank', 'noopener,noreferrer');

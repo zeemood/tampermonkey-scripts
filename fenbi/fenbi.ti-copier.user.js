@@ -7,7 +7,7 @@
 // @match        https://spa.fenbi.com/ti/exam/solution/*
 // @icon         https://www.fenbi.com/favicon.ico
 // @grant        none
-// @license      MIT
+// @license      AGPL-3.0-only
 // ==/UserScript==
 
 (function () {

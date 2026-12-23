@@ -437,8 +437,164 @@ button.fa-switch:disabled[aria-checked="true"] { background: #91dec2; }
   outline-offset: 2px;
 }
 
+.fa-donate-layer {
+  position: fixed;
+  inset: 0;
+  z-index: 10;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: max(16px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) max(16px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));
+  background: rgba(15, 23, 42, .42);
+  -webkit-backdrop-filter: blur(3px);
+  backdrop-filter: blur(3px);
+  color: #26303b;
+  font: 13px/1.6 system-ui, "PingFang SC", "Microsoft YaHei", sans-serif;
+  pointer-events: auto;
+  opacity: 0;
+  visibility: hidden;
+  transition: opacity .18s ease, visibility 0s linear .18s;
+}
+
+.fa-donate-layer.open {
+  opacity: 1;
+  visibility: visible;
+  transition: opacity .18s ease, visibility 0s;
+}
+
+.fa-donate-dialog {
+  position: relative;
+  width: min(312px, calc(100vw - 32px));
+  max-height: calc(100vh - 32px);
+  max-height: calc(100dvh - 32px);
+  margin: 0;
+  padding: 26px 24px 18px;
+  overflow-y: auto;
+  border: 1px solid rgba(206, 236, 224, .9);
+  border-radius: 20px;
+  background: linear-gradient(180deg, #effbf6 0, #fff 108px);
+  color: #26303b;
+  font: inherit;
+  text-align: center;
+  box-shadow: 0 24px 64px rgba(15, 23, 42, .24), 0 2px 8px rgba(15, 23, 42, .08);
+  outline: none;
+  transform: translateY(8px) scale(.96);
+  transition: transform .2s ease;
+}
+
+.fa-donate-layer.open .fa-donate-dialog { transform: translateY(0) scale(1); }
+
+.fa-donate-close {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: #8ba39a;
+  font: inherit;
+  font-size: 14px;
+  line-height: 1;
+  cursor: pointer;
+  transition: background .15s ease, color .15s ease;
+}
+
+.fa-donate-close:hover {
+  background: rgba(0, 163, 108, .09);
+  color: #195c4a;
+}
+
+.fa-donate-close:focus-visible {
+  outline: 2px solid rgba(0, 181, 120, .32);
+  outline-offset: 2px;
+}
+
+.fa-donate-icon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  margin: 0 auto 8px;
+  border-radius: 50%;
+  background: #def7ec;
+  color: #00a36c;
+  box-shadow: inset 0 0 0 1px rgba(0, 163, 108, .08);
+}
+
+.fa-donate-icon svg {
+  display: block;
+  width: 20px;
+  height: 20px;
+  fill: currentColor;
+}
+
+.fa-donate-title {
+  margin: 0;
+  color: #1f332d;
+  font-size: 18px;
+  font-weight: 700;
+  line-height: 1.4;
+  letter-spacing: .02em;
+}
+
+.fa-donate-desc {
+  margin: 5px 0 0;
+  color: #71867e;
+  font-size: 12px;
+  line-height: 1.65;
+}
+
+.fa-donate-qr {
+  width: 100%;
+  max-width: 228px;
+  margin: 17px auto 0;
+  padding: 7px;
+  border: 1px solid #d9eee5;
+  border-radius: 14px;
+  background: #fff;
+  box-shadow: 0 8px 24px rgba(0, 143, 102, .1);
+}
+
+.fa-donate-qr img {
+  display: block;
+  width: 100%;
+  height: auto;
+  aspect-ratio: 1 / 1;
+  object-fit: contain;
+  border-radius: 8px;
+  background: #fff;
+  user-select: none;
+  -webkit-user-drag: none;
+}
+
+.fa-donate-foot {
+  margin: 12px 0 0;
+  color: #94a79f;
+  font-size: 11px;
+  line-height: 1.6;
+  letter-spacing: .06em;
+}
+
+@media (max-height: 520px) {
+  .fa-donate-dialog { padding-top: 18px; padding-bottom: 14px; }
+  .fa-donate-icon { width: 36px; height: 36px; margin-bottom: 4px; }
+  .fa-donate-icon svg { width: 17px; height: 17px; }
+  .fa-donate-qr { max-width: 170px; margin-top: 10px; }
+  .fa-donate-foot { margin-top: 8px; }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .fa-fab, .fa-fab.snapping, .fa-panel, .fa-panel.open { transition: none !important; }
+  .fa-donate-layer, .fa-donate-layer.open, .fa-donate-dialog, .fa-donate-close { transition: none !important; }
   .fa-fab-art, .fa-fab-burst::before, .fa-fab-burst::after, .fa-fab-burst i { animation: none !important; }
   .fa-fab.open .fa-fab-art--egg { opacity: 0; visibility: hidden; }
   .fa-fab.open .fa-fab-art--fox { opacity: 1; visibility: visible; transform: none; }

@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         FoxBili助手
 // @namespace    local.foxbili.assistant
-// @version      0.9.58
+// @version      0.9.59
 // @description  FoxBili助手：悬浮按钮、题目纯文本/图片复制与 AI 侧栏联动、隐藏解析视频、专注模式、划词查词（触屏选中后点按查词）、生词本、题目收藏、精简试卷打印、复盘报告、会员模考报告入口
 // @updateURL    https://gh-proxy.org/https://raw.githubusercontent.com/zeemood/tampermonkey-scripts/main/fenbi/fenbi.foxbili-assistant.user.js
 // @downloadURL  https://gh-proxy.org/https://raw.githubusercontent.com/zeemood/tampermonkey-scripts/main/fenbi/fenbi.foxbili-assistant.user.js
@@ -33,7 +33,7 @@
 // @connect      search.people.cn
 // @connect      dav.jianguoyun.com
 // @connect      *
-// @resource     foxbiliAssistantCss https://gh-proxy.org/https://github.com/zeemood/tampermonkey-scripts/blob/main/fenbi/styles/foxbili-assistant.css?v=0.9.58
+// @resource     foxbiliAssistantCss https://gh-proxy.org/https://github.com/zeemood/tampermonkey-scripts/blob/main/fenbi/styles/foxbili-assistant.css?v=0.9.59
 // @resource     foxbiliTiCopierCss https://gh-proxy.org/https://github.com/zeemood/tampermonkey-scripts/blob/main/fenbi/styles/ti-copier.css
 // @resource     foxbiliWebdavCss https://gh-proxy.org/https://github.com/zeemood/tampermonkey-scripts/blob/main/fenbi/styles/webdav.css
 // @resource     foxbiliHoverDictCss https://gh-proxy.org/https://github.com/zeemood/tampermonkey-scripts/blob/main/fenbi/styles/hover-dict.css?v=0.9.38
@@ -461,11 +461,6 @@
       control.setAttribute('aria-disabled', String(!enabled));
       row.classList.toggle('is-disabled', !enabled);
       row.setAttribute('aria-disabled', String(!enabled));
-      const badge = row.querySelector('.fa-unavailable');
-      if (badge) {
-        badge.hidden = enabled;
-        badge.textContent = state.loading ? '读取中…' : '本页不可用';
-      }
       const defaultTitle = control.getAttribute('data-title') || '';
       if (enabled) {
         if (defaultTitle) control.title = defaultTitle;
@@ -514,47 +509,47 @@
       <div class="fa-body">
         <div class="fa-feature-list">
           <div class="fa-feature-row">
-            <span class="fa-feature-label"><span class="fa-feature-name">复制题目</span><span class="fa-unavailable" hidden>本页不可用</span></span>
+            <span class="fa-feature-name">复制题目</span>
             <button class="fa-switch" type="button" role="switch" data-feature="ti-copier" aria-label="复制题目" aria-checked="${copyEnabled}" data-title="复制题目"><span class="fa-switch-thumb" aria-hidden="true"></span></button>
           </div>
           <div class="fa-feature-row">
-            <span class="fa-feature-label"><span class="fa-feature-name">划词查词</span><span class="fa-unavailable" hidden>本页不可用</span></span>
+            <span class="fa-feature-name">划词查词</span>
             <button class="fa-switch" type="button" role="switch" data-feature="hover-dict" aria-label="划词查词" aria-checked="${dictEnabled}" data-title="划词查词"><span class="fa-switch-thumb" aria-hidden="true"></span></button>
           </div>
           <div class="fa-feature-row">
-            <span class="fa-feature-label"><span class="fa-feature-name">隐藏解析视频</span><span class="fa-unavailable" hidden>本页不可用</span></span>
+            <span class="fa-feature-name">隐藏解析视频</span>
             <button class="fa-switch" type="button" role="switch" data-feature="solution-video-hider" aria-label="隐藏解析视频" aria-checked="${videoHiderEnabled}" data-title="隐藏解析视频"><span class="fa-switch-thumb" aria-hidden="true"></span></button>
           </div>
           <button class="fa-feature-row fa-action" type="button" data-action="wordbook" data-title="打开生词本">
-            <span class="fa-feature-label"><span class="fa-feature-name">生词本</span><span class="fa-unavailable" hidden>本页不可用</span></span>
+            <span class="fa-feature-name">生词本</span>
             <span class="fa-chevron" aria-hidden="true">›</span>
           </button>
           <button class="fa-feature-row fa-action" type="button" data-action="question-collect" data-title="打开题目收藏">
-            <span class="fa-feature-label"><span class="fa-feature-name">题目收藏</span><span class="fa-unavailable" hidden>本页不可用</span></span>
+            <span class="fa-feature-name">题目收藏</span>
             <span class="fa-chevron" aria-hidden="true">›</span>
           </button>
           <button class="fa-feature-row fa-action" type="button" data-action="review-report" data-title="打开复盘报告">
-            <span class="fa-feature-label"><span class="fa-feature-name">复盘报告</span><span class="fa-unavailable" hidden>本页不可用</span></span>
+            <span class="fa-feature-name">复盘报告</span>
             <span class="fa-chevron" aria-hidden="true">›</span>
           </button>
           <button class="fa-feature-row fa-action" type="button" data-action="member-report" data-title="打开本场会员模考报告">
-            <span class="fa-feature-label"><span class="fa-feature-name">会员模考报告</span><span class="fa-unavailable" hidden>本页不可用</span></span>
+            <span class="fa-feature-name">会员模考报告</span>
             <span class="fa-chevron" aria-hidden="true">›</span>
           </button>
           <button class="fa-feature-row fa-action" type="button" data-action="focus-practice" data-title="打开专注模式">
-            <span class="fa-feature-label"><span class="fa-feature-name">专注模式</span><span class="fa-unavailable" hidden>本页不可用</span></span>
+            <span class="fa-feature-name">专注模式</span>
             <span class="fa-chevron" aria-hidden="true">›</span>
           </button>
           <button class="fa-feature-row fa-action" type="button" data-action="print-layout" data-title="打开试卷打印">
-            <span class="fa-feature-label"><span class="fa-feature-name">试卷打印</span><span class="fa-unavailable" hidden>本页不可用</span></span>
+            <span class="fa-feature-name">试卷打印</span>
             <span class="fa-chevron" aria-hidden="true">›</span>
           </button>
           <button class="fa-feature-row fa-action" type="button" data-action="webdav" data-title="打开 WebDAV 设置">
-            <span class="fa-feature-label"><span class="fa-feature-name">WebDAV设置</span><span class="fa-unavailable" hidden>本页不可用</span></span>
+            <span class="fa-feature-name">WebDAV设置</span>
             <span class="fa-chevron" aria-hidden="true">›</span>
           </button>
           <button class="fa-feature-row fa-action" type="button" data-action="update" aria-label="检查更新（在新窗口打开脚本链接）" data-title="检查更新">
-            <span class="fa-feature-label"><span class="fa-feature-name">检查更新</span><span class="fa-unavailable" hidden>本页不可用</span></span>
+            <span class="fa-feature-name">检查更新</span>
             <span class="fa-chevron" aria-hidden="true">↗</span>
           </button>
         </div>

@@ -11,15 +11,12 @@ FoxBili 助手是一个面向粉笔刷题页面的 Tampermonkey 用户脚本，�
 - **生词本**：收藏、搜索、导入导出查词记录，并通过 WebDAV 合并同步。
 - **WebDAV 设置**：配置坚果云 WebDAV，用于生词本同步。
 - **隐藏解析视频**：隐藏解析页中的视频区域。
-- **使用须知**：展示使用风险、许可声明与鸣谢。
 - **检查更新**：检查 GitHub 上的最新版本，在菜单和悬浮按钮显示更新提示。
 
 ## 安装
 
 1. 安装支持用户脚本的浏览器扩展（如 Tampermonkey）。
 2. 安装脚本：[FoxBili 助手](https://v4.gh-proxy.org/https://raw.githubusercontent.com/zeemood/tampermonkey-scripts/master/fenbi/fenbi.foxbili-assistant.user.js)。
-3. 首次使用前请阅读脚本内的“使用须知”并确认。
-
 ## 目录
 
 - 本目录（`fenbi/`）：FoxBili 助手主脚本、功能模块、样式、静态资源与第三方许可

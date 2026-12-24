@@ -1,0 +1,9 @@
+# Per-user IDE state
+/shelf/
+/changelists.json
+.openidea/
+/docs/
+
+foxbili-sidebar/
+
+/tests/

@@ -1,0 +1,166 @@
+:host { all: initial; }
+
+*,
+*::before,
+*::after { box-sizing: border-box; }
+
+.ew-mask {
+  position: fixed;
+  inset: 0;
+  z-index: 2147483647;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  background: rgba(15, 23, 42, .38);
+  font-family: system-ui, "PingFang SC", "Microsoft YaHei", sans-serif;
+}
+
+.ew-dialog {
+  width: min(440px, 100%);
+  max-height: calc(100dvh - 32px);
+  overflow-x: hidden;
+  overflow-y: auto;
+  border-radius: 14px;
+  background: #fff;
+  color: #26303b;
+  box-shadow: 0 18px 50px rgba(15, 23, 42, .24);
+}
+
+.ew-head {
+  display: flex;
+  align-items: center;
+  padding: 13px 16px;
+  border-bottom: 1px solid #f1f3f5;
+}
+
+.ew-title { font-size: 14px; font-weight: 600; }
+
+.ew-close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  margin-left: auto;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: #98a2ad;
+  font: inherit;
+  font-size: 18px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.ew-close:hover { background: #f5f7fa; color: #26303b; }
+
+.ew-body { padding: 14px 16px 8px; }
+
+.ew-field {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 0;
+  margin-bottom: 10px;
+  color: #667085;
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.ew-field input {
+  display: block;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  height: 38px;
+  padding: 0 10px;
+  border: 1px solid #dce2e8;
+  border-radius: 8px;
+  outline: none;
+  background: #fff;
+  color: #26303b;
+  font: 13px/1.4 system-ui, "PingFang SC", "Microsoft YaHei", sans-serif;
+}
+
+.ew-password-wrap {
+  position: relative;
+  display: block;
+  width: 100%;
+  min-width: 0;
+}
+
+.ew-password-wrap input { padding-right: 54px; }
+
+.ew-password-toggle {
+  position: absolute;
+  top: 5px;
+  right: 6px;
+  width: 42px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: #f1f4f7;
+  color: #52606e;
+  font: 11px/1 system-ui, "PingFang SC", "Microsoft YaHei", sans-serif;
+  cursor: pointer;
+}
+
+.ew-password-toggle:hover { background: #e7ecf0; color: #26303b; }
+.ew-password-toggle:focus-visible { outline: 2px solid rgba(0, 181, 120, .32); outline-offset: 1px; }
+
+.ew-field input:focus {
+  border-color: #00b578;
+  box-shadow: 0 0 0 3px rgba(0, 181, 120, .14);
+}
+
+.ew-hint {
+  margin-bottom: 6px;
+  color: #98a2ad;
+  font-size: 11px;
+  line-height: 1.55;
+}
+
+.ew-status {
+  min-height: 20px;
+  color: #00a36c;
+  font-size: 12px;
+  line-height: 1.5;
+  word-break: break-word;
+}
+
+.ew-status.is-error { color: #d14343; }
+
+.ew-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 2px 16px 14px;
+}
+
+.ew-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 1 1 90px;
+  height: 38px;
+  border: 1px solid #dfe4ea;
+  border-radius: 8px;
+  background: #fff;
+  color: #3c464f;
+  font: 13px/1 system-ui, "PingFang SC", "Microsoft YaHei", sans-serif;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.ew-btn:hover { border-color: #b9c2cc; background: #f8fafb; }
+.ew-btn.primary { border-color: #00b578; background: #00b578; color: #fff; }
+.ew-btn.primary:hover { border-color: #00a36c; background: #00a36c; }
+.ew-btn.danger { color: #c23838; }
+.ew-btn:disabled { opacity: .55; cursor: default; }
+
+@media (prefers-reduced-motion: reduce) {
+  .ew-btn, .ew-close { transition: none !important; }
+}

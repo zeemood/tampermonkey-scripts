@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         FoxBili助手
 // @namespace    local.foxbili.assistant
-// @version      0.9.70
+// @version      0.9.71
 // @description  FoxBili助手：悬浮按钮、题目纯文本/图片复制与 AI 侧栏联动、隐藏解析视频、专注模式、划词查词（触屏选中后点按查词）、生词本、题目收藏、精简试卷打印、复盘报告、会员模考报告入口
 // @updateURL    https://v4.gh-proxy.org/https://github.com/zeemood/tampermonkey-scripts/blob/main/fenbi/fenbi.foxbili-assistant.user.js
 // @downloadURL  https://v4.gh-proxy.org/https://github.com/zeemood/tampermonkey-scripts/blob/main/fenbi/fenbi.foxbili-assistant.user.js
@@ -59,7 +59,7 @@
         return String(GM_info.script.version);
       }
     } catch (err) { /* 使用内置版本号兜底 */ }
-    return '0.9.70';
+    return '0.9.71';
   })();
   // jsDelivr 的 @main 可能长时间返回旧缓存；版本检查、更新页和主样式统一走已验证可达的 gh-proxy。
   const UPDATE_SCRIPT_URL = 'https://v4.gh-proxy.org/https://github.com/zeemood/tampermonkey-scripts/blob/main/fenbi/fenbi.foxbili-assistant.user.js';
@@ -837,7 +837,8 @@
             <li><strong>仅供学习研究</strong>：第三方开源辅助脚本，与粉笔官方无隶属、合作或授权关系。</li>
             <li><strong>使用风险自担</strong>：脚本可能失效或与平台规则冲突，账号限制、数据丢失、成绩异常等损失由使用者自行承担。脚本按“现状”提供，不保证可用性或结果，不同意请卸载。</li>
             <li><strong>请勿滥用</strong>：不得批量抓取、刷量、绕过付费或权限、干扰平台或侵犯版权，请遵守法律法规及平台规则。</li>
-            <li><strong>开源协议</strong>：AGPL-3.0-only；分发或提供修改版须保留声明并附完整源码，详见<a class="fa-notice-link" href="https://github.com/zeemood/tampermonkey-scripts" target="_blank" rel="noopener noreferrer">GitHub 仓库</a>。</li>
+            <li><strong>开源协议</strong>：AGPL-3.0-only；本脚本按“现状”提供，不附带任何明示或暗示的担保。分发修改版或通过网络向用户提供修改版服务时，须保留版权与许可声明、标明修改，并以首选修改形式提供完整的对应源码。详见<a class="fa-notice-link" href="https://github.com/zeemood/tampermonkey-scripts" target="_blank" rel="noopener noreferrer">GitHub 仓库</a>。</li>
+            <li><strong>鸣谢</strong>：试卷打印作者火焰百合；专注模式参考 PaperPage 的设计，原作者 VVCY。感谢以上作者的开源分享，相关功能与原作者及平台均无隶属、合作或授权关系。</li>
           </ul>
         </div>
         <button class="fa-notice-ack" type="button">我已阅读并同意</button>

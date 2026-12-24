@@ -12,7 +12,19 @@
 
 ## 开源协议
 
-本仓库采用 [AGPL-3.0-only](LICENSE)。第三方组件（如 SnapDOM）遵循各自许可证。
+本仓库采用 [GNU Affero General Public License v3.0 only](LICENSE)（`AGPL-3.0-only`）授权。
+
+- 本仓库的代码按“现状”提供，不附带任何明示或暗示的担保；使用风险由使用者自行承担。
+- 分发本仓库代码或修改版时，须保留版权与许可声明、标明修改，并附上完整的对应源码。
+- 通过网络向用户提供修改版的功能时，也须以同等方式提供完整的对应源码。
+- 完整源码见 [GitHub 仓库](https://github.com/zeemood/tampermonkey-scripts)。第三方组件（如 [SnapDOM](fenbi/vendor/snapdom.LICENSE.txt)）遵循各自许可证。
+
+## 鸣谢
+
+- **试卷打印**：作者 **火焰百合**。
+- **专注模式**：参考了 **PaperPage** 的设计，原作者 **VVCY**。
+
+感谢以上作者的开源分享。相关功能仅作学习与个人使用参考，与原作者及平台均无隶属、合作或授权关系。
 
 ## 赞赏
 

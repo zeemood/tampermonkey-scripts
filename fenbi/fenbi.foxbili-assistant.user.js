@@ -1,10 +1,10 @@
 // ==UserScript==
 // @name         FoxBili助手
 // @namespace    local.foxbili.assistant
-// @version      0.9.72
+// @version      1.0.0-dev.1
 // @description  FoxBili助手：悬浮按钮、题目纯文本/图片复制与 AI 侧栏联动、隐藏解析视频、专注模式、划词查词（触屏选中后点按查词）、生词本、题目收藏、精简试卷打印、复盘报告、会员模考报告入口
-// @updateURL    https://v4.gh-proxy.org/https://github.com/zeemood/tampermonkey-scripts/blob/main/fenbi/fenbi.foxbili-assistant.user.js
-// @downloadURL  https://v4.gh-proxy.org/https://github.com/zeemood/tampermonkey-scripts/blob/main/fenbi/fenbi.foxbili-assistant.user.js
+// @updateURL    https://v4.gh-proxy.org/https://github.com/zeemood/tampermonkey-scripts/blob/develop/fenbi/fenbi.foxbili-assistant.user.js
+// @downloadURL  https://v4.gh-proxy.org/https://github.com/zeemood/tampermonkey-scripts/blob/develop/fenbi/fenbi.foxbili-assistant.user.js
 // @match        https://spa.fenbi.com/*
 // @match        https://www.fenbi.com/spa/tiku/*
 // @match        https://depot.fenbi.com/*
@@ -58,10 +58,10 @@
         return String(GM_info.script.version);
       }
     } catch (err) { /* 使用内置版本号兜底 */ }
-    return '0.9.72';
+    return '1.0.0-dev.1';
   })();
-  // jsDelivr 的 @main 可能长时间返回旧缓存；版本检查、更新页和主样式统一走已验证可达的 gh-proxy。
-  const UPDATE_SCRIPT_URL = 'https://v4.gh-proxy.org/https://github.com/zeemood/tampermonkey-scripts/blob/main/fenbi/fenbi.foxbili-assistant.user.js';
+  // 开发版统一检查 develop 分支，使用 SemVer 预发布号区分开发构建与正式版本。
+  const UPDATE_SCRIPT_URL = 'https://v4.gh-proxy.org/https://github.com/zeemood/tampermonkey-scripts/blob/develop/fenbi/fenbi.foxbili-assistant.user.js';
   const UPDATE_VERSION_SOURCES = [
     { url: UPDATE_SCRIPT_URL, kind: 'text' },
   ];
@@ -507,12 +507,47 @@
     menuAvailabilityTimer = 0;
   }
 
+  function parseUpdateVersion(value) {
+    const match = String(value || '').trim().replace(/^v/i, '').match(
+      /^(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$/
+    );
+    if (!match) return null;
+    const core = match.slice(1, 4);
+    if (core.some((part) => part.length > 1 && part.startsWith('0'))) return null;
+    const prerelease = match[4] ? match[4].split('.') : [];
+    if (prerelease.some((part) => /^\d+$/.test(part) && part.length > 1 && part.startsWith('0'))) return null;
+    return { core: core.map(Number), prerelease };
+  }
+
+  // SemVer 2.0.0：先比较主版本号，再比较预发布标识；正式版高于同核心版本的预发布版。
   function compareUpdateVersions(left, right) {
-    const a = String(left || '').replace(/^v/i, '').split('.').map((part) => parseInt(part, 10) || 0);
-    const b = String(right || '').replace(/^v/i, '').split('.').map((part) => parseInt(part, 10) || 0);
-    for (let i = 0; i < Math.max(a.length, b.length); i += 1) {
-      const diff = (a[i] || 0) - (b[i] || 0);
+    const a = parseUpdateVersion(left || '0.0.0');
+    const b = parseUpdateVersion(right || '0.0.0');
+    if (!a || !b) return 0;
+    for (let i = 0; i < 3; i += 1) {
+      const diff = a.core[i] - b.core[i];
       if (diff) return diff > 0 ? 1 : -1;
+    }
+    if (!a.prerelease.length && !b.prerelease.length) return 0;
+    if (!a.prerelease.length) return 1;
+    if (!b.prerelease.length) return -1;
+    const length = Math.min(a.prerelease.length, b.prerelease.length);
+    for (let i = 0; i < length; i += 1) {
+      const leftPart = a.prerelease[i];
+      const rightPart = b.prerelease[i];
+      const leftNumeric = /^\d+$/.test(leftPart);
+      const rightNumeric = /^\d+$/.test(rightPart);
+      if (leftNumeric && rightNumeric) {
+        if (leftPart.length !== rightPart.length) return leftPart.length > rightPart.length ? 1 : -1;
+        if (leftPart !== rightPart) return leftPart > rightPart ? 1 : -1;
+      } else if (leftNumeric !== rightNumeric) {
+        return leftNumeric ? -1 : 1;
+      } else if (leftPart !== rightPart) {
+        return leftPart > rightPart ? 1 : -1;
+      }
+    }
+    if (a.prerelease.length !== b.prerelease.length) {
+      return a.prerelease.length > b.prerelease.length ? 1 : -1;
     }
     return 0;
   }
@@ -528,8 +563,9 @@
         return '';
       }
     }
-    const match = text.slice(0, 65536).match(/^\/\/\s*@version\s+([0-9]+(?:\.[0-9]+)+)\s*$/m);
-    return match ? match[1] : '';
+    const match = text.slice(0, 65536).match(/^\/\/\s*@version\s+(\S+)\s*$/m);
+    if (!match || !parseUpdateVersion(match[1])) return '';
+    return match[1].replace(/^v/i, '');
   }
 
   function requestUpdateSource(source) {

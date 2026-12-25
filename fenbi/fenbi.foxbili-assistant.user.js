@@ -1,10 +1,10 @@
 // ==UserScript==
 // @name         FoxBili助手
 // @namespace    local.foxbili.assistant
-// @version      1.0.0-dev.4
+// @version      1.0.0-dev.5
 // @description  FoxBili助手：悬浮按钮、题目纯文本/图片复制与 AI 侧栏联动、六面体展开图 3D 折叠、隐藏解析视频、专注模式、划词查词（触屏选中后点按查词）、生词本、题目收藏、精简试卷打印、复盘报告、会员模考报告入口
-// @updateURL    https://v4.gh-proxy.org/https://github.com/zeemood/tampermonkey-scripts/blob/develop/fenbi/fenbi.foxbili-assistant.user.js?v=1.0.0-dev.4
-// @downloadURL  https://v4.gh-proxy.org/https://github.com/zeemood/tampermonkey-scripts/blob/develop/fenbi/fenbi.foxbili-assistant.user.js?v=1.0.0-dev.4
+// @updateURL    https://v4.gh-proxy.org/https://github.com/zeemood/tampermonkey-scripts/blob/develop/fenbi/fenbi.foxbili-assistant.user.js?v=1.0.0-dev.5
+// @downloadURL  https://v4.gh-proxy.org/https://github.com/zeemood/tampermonkey-scripts/blob/develop/fenbi/fenbi.foxbili-assistant.user.js?v=1.0.0-dev.5
 // @match        https://spa.fenbi.com/*
 // @match        https://www.fenbi.com/spa/tiku/*
 // @match        https://depot.fenbi.com/*
@@ -35,15 +35,18 @@
 // @connect      search.people.cn
 // @connect      dav.jianguoyun.com
 // @connect      *
-// @resource     foxbiliAssistantCss https://v4.gh-proxy.org/https://raw.githubusercontent.com/zeemood/tampermonkey-scripts/develop/fenbi/styles/foxbili-assistant.css?v=1.0.0-dev.4
-// @resource     foxbiliTiCopierCss https://v4.gh-proxy.org/https://raw.githubusercontent.com/zeemood/tampermonkey-scripts/develop/fenbi/styles/ti-copier.css?v=1.0.0-dev.4
-// @resource     foxbiliWebdavCss https://v4.gh-proxy.org/https://raw.githubusercontent.com/zeemood/tampermonkey-scripts/develop/fenbi/styles/webdav.css?v=1.0.0-dev.4
-// @resource     foxbiliHoverDictCss https://v4.gh-proxy.org/https://raw.githubusercontent.com/zeemood/tampermonkey-scripts/develop/fenbi/styles/hover-dict.css?v=1.0.0-dev.4
-// @resource     foxbiliPrintLayoutCss https://v4.gh-proxy.org/https://raw.githubusercontent.com/zeemood/tampermonkey-scripts/develop/fenbi/styles/print-layout.css?v=1.0.0-dev.4
-// @resource     foxbiliPrintDocumentCss https://v4.gh-proxy.org/https://raw.githubusercontent.com/zeemood/tampermonkey-scripts/develop/fenbi/styles/print-document.css?v=1.0.0-dev.4
-// @resource     foxbiliQuestionSelectorCss https://v4.gh-proxy.org/https://raw.githubusercontent.com/zeemood/tampermonkey-scripts/develop/fenbi/styles/question-selector.css?v=1.0.0-dev.4
-// @resource     foxbiliFocusPracticeCss https://v4.gh-proxy.org/https://raw.githubusercontent.com/zeemood/tampermonkey-scripts/develop/fenbi/styles/focus-practice.css?v=1.0.0-dev.4
-// @resource     foxbiliReviewReportCss https://v4.gh-proxy.org/https://raw.githubusercontent.com/zeemood/tampermonkey-scripts/develop/fenbi/styles/review-report.css?v=1.0.0-dev.4
+// @resource     foxbiliAssistantCss https://v4.gh-proxy.org/https://raw.githubusercontent.com/zeemood/tampermonkey-scripts/develop/fenbi/styles/foxbili-assistant.css?v=1.0.0-dev.5
+// @resource     foxbiliTiCopierCss https://v4.gh-proxy.org/https://raw.githubusercontent.com/zeemood/tampermonkey-scripts/develop/fenbi/styles/ti-copier.css?v=1.0.0-dev.5
+// @resource     foxbiliWebdavCss https://v4.gh-proxy.org/https://raw.githubusercontent.com/zeemood/tampermonkey-scripts/develop/fenbi/styles/webdav.css?v=1.0.0-dev.5
+// @resource     foxbiliHoverDictCss https://v4.gh-proxy.org/https://raw.githubusercontent.com/zeemood/tampermonkey-scripts/develop/fenbi/styles/hover-dict.css?v=1.0.0-dev.5
+// @resource     foxbiliPrintLayoutCss https://v4.gh-proxy.org/https://raw.githubusercontent.com/zeemood/tampermonkey-scripts/develop/fenbi/styles/print-layout.css?v=1.0.0-dev.5
+// @resource     foxbiliPrintDocumentCss https://v4.gh-proxy.org/https://raw.githubusercontent.com/zeemood/tampermonkey-scripts/develop/fenbi/styles/print-document.css?v=1.0.0-dev.5
+// @resource     foxbiliQuestionSelectorCss https://v4.gh-proxy.org/https://raw.githubusercontent.com/zeemood/tampermonkey-scripts/develop/fenbi/styles/question-selector.css?v=1.0.0-dev.5
+// @resource     foxbiliFocusPracticeCss https://v4.gh-proxy.org/https://raw.githubusercontent.com/zeemood/tampermonkey-scripts/develop/fenbi/styles/focus-practice.css?v=1.0.0-dev.5
+// @resource     foxbiliReviewReportCss https://v4.gh-proxy.org/https://raw.githubusercontent.com/zeemood/tampermonkey-scripts/develop/fenbi/styles/review-report.css?v=1.0.0-dev.5
+// @resource     foxbiliCubeHtml https://v4.gh-proxy.org/https://raw.githubusercontent.com/zeemood/tampermonkey-scripts/develop/fenbi/cube.html?v=1.0.0-dev.5
+// @resource     foxbiliCubeCss https://v4.gh-proxy.org/https://raw.githubusercontent.com/zeemood/tampermonkey-scripts/develop/fenbi/cube/cube.css?v=1.0.0-dev.5
+// @resource     foxbiliCubeJs https://v4.gh-proxy.org/https://raw.githubusercontent.com/zeemood/tampermonkey-scripts/develop/fenbi/cube/cube.js?v=1.0.0-dev.5
 // @license      AGPL-3.0-only
 // @noframes
 // ==/UserScript==
@@ -58,11 +61,10 @@
         return String(GM_info.script.version);
       }
     } catch (err) { /* 使用内置版本号兜底 */ }
-    return '1.0.0-dev.4';
+    return '1.0.0-dev.5';
   })();
   // 开发版统一检查 develop 分支，使用 SemVer 预发布号区分开发构建与正式版本。
-  const UPDATE_SCRIPT_URL = 'https://v4.gh-proxy.org/https://github.com/zeemood/tampermonkey-scripts/blob/develop/fenbi/fenbi.foxbili-assistant.user.js?v=1.0.0-dev.4';
-  const CUBE_PAGE_URL = 'https://v4.gh-proxy.org/https://raw.githubusercontent.com/zeemood/tampermonkey-scripts/develop/fenbi/cube.html?v=' + encodeURIComponent(VERSION);
+  const UPDATE_SCRIPT_URL = 'https://v4.gh-proxy.org/https://github.com/zeemood/tampermonkey-scripts/blob/develop/fenbi/fenbi.foxbili-assistant.user.js?v=1.0.0-dev.5';
   const UPDATE_VERSION_SOURCES = [
     { url: UPDATE_SCRIPT_URL, kind: 'text' },
   ];
@@ -91,6 +93,9 @@
   const QUESTION_SELECTOR_CSS_RESOURCE_NAME = 'foxbiliQuestionSelectorCss';
   const FOCUS_PRACTICE_CSS_RESOURCE_NAME = 'foxbiliFocusPracticeCss';
   const REVIEW_REPORT_CSS_RESOURCE_NAME = 'foxbiliReviewReportCss';
+  const CUBE_HTML_RESOURCE_NAME = 'foxbiliCubeHtml';
+  const CUBE_CSS_RESOURCE_NAME = 'foxbiliCubeCss';
+  const CUBE_JS_RESOURCE_NAME = 'foxbiliCubeJs';
   function migrateStorageKeys(storage) {
     if (!storage) return;
     let keys = [];
@@ -797,6 +802,35 @@
     }, AUTO_UPDATE_CHECK_INTERVAL);
   }
 
+  function buildCubePageHtml() {
+    const template = GM_getResourceText(CUBE_HTML_RESOURCE_NAME) || '';
+    const css = GM_getResourceText(CUBE_CSS_RESOURCE_NAME) || '';
+    const js = GM_getResourceText(CUBE_JS_RESOURCE_NAME) || '';
+    if (!template || !css || !js) return '';
+    const styleTag = '<style>\n' + css.replace(/<\/style/gi, '<\\/style') + '\n</style>';
+    const scriptTag = '<script type="module">\n' + js.replace(/<\/script/gi, '<\\/script') + '\n</' + 'script>';
+    const html = template
+      .replace(/<link\b[^>]*\bhref="\.\/cube\/cube\.css(?:\?[^"]*)?"[^>]*>/i, () => styleTag)
+      .replace(/<script\b[^>]*\bsrc="\.\/cube\/cube\.js(?:\?[^"]*)?"[^>]*><\/script>/i, () => scriptTag);
+    return html.includes('<style>') && html.includes('<script type="module">') ? html : '';
+  }
+
+  function openCubePage() {
+    const html = buildCubePageHtml();
+    if (!html) {
+      window.alert('六面体页面资源尚未加载，请更新 FoxBili 助手后重试。');
+      return;
+    }
+    try {
+      // Tampermonkey 资源由扩展本地读取，组装为 Blob 才能以 text/html 打开并执行 ES Module。
+      const url = URL.createObjectURL(new Blob([html], { type: 'text/html;charset=utf-8' }));
+      window.open(url, '_blank', 'noopener,noreferrer');
+    } catch (err) {
+      console.warn('[FoxBili助手] 六面体页面启动失败', err);
+      window.alert('六面体页面启动失败，请更新 FoxBili 助手后重试。');
+    }
+  }
+
   function openPanel() {
     if (panelOpen || !root || !fab) return;
     panelOpen = true;
@@ -900,7 +934,7 @@
     });
     panel.querySelector('[data-action="cube"]').addEventListener('click', () => {
       closePanel();
-      window.open(CUBE_PAGE_URL, '_blank', 'noopener,noreferrer');
+      openCubePage();
     });
     panel.querySelector('[data-action="print-layout"]').addEventListener('click', () => {
       const module = moduleApi('printLayout');

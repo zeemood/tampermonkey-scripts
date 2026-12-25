@@ -26,6 +26,25 @@
     number: '题号', siteAccuracy: '全站正确率', timeSec: '我的用时', moduleTimeRank: '模块内用时排名',
     timeVsModuleAvg: '相对全站平均用时', timeShare: '用时占全卷', moduleAccuracy: '我的模块正确率',
   };
+  const FIELD_HINTS = {
+    result: '按你的作答结果筛选：答对、答错或未答。',
+    module: '题目所属的行测大模块，例如“言语理解与表达”。',
+    knowledge: '题目最主要的知识点，适合定位具体薄弱考点。',
+    knowledgeAll: '题目关联的任意知识点；比“知识点（主）”覆盖更全。',
+    siteAccuracy: '全站考生在这道题上的正确率，数值越高说明题目越基础。',
+    timeSec: '你在这道题上实际花费的秒数。',
+    moduleAccuracy: '你在该题所属大模块中的整体正确率。',
+    moduleAvgTime: '同场模考的全站考生在该模块的平均总用时（秒），仅会员模考可用。',
+    moduleAvgPerQuestion: '同场模考的全站考生在该模块的平均每题用时（秒），仅会员模考可用。',
+    timeVsModuleAvg: '我的用时 ÷ 全站模块平均每题用时。大于 1 表示偏慢，例如 1.5 表示比全站平均慢 50%。',
+    moduleTimeRank: '把本模块题目按你的用时从长到短排名；1 表示本模块最耗时的题。',
+    timeShare: '这道题的用时占本场总用时的百分比。',
+  };
+  const KIND_HINTS = {
+    list: '逐题列出符合条件的题目，可展开查看解析与作答详情。',
+    summary: '按大模块、知识点或答题结果归类，展示每组的统计指标。',
+    metric: '不列题目，只显示一个汇总数字。',
+  };
 
   const options = { css: '', fetch: null, storage: null };
   const state = {
@@ -36,6 +55,7 @@
   let host = null;
   let shadow = null;
   let rootEl = null;
+  let headerEl = null;
   let contentEl = null;
   let keydownDoc = null;
   const reportCache = new Map();
@@ -150,7 +170,10 @@
   }
 
   function buildRequestUrls(exerciseKey) {
-    const common = { format: 'html', key: exerciseKey, routecs: 'xingce', app: 'web', apcid: '0', gav: '2' };
+    const common = {
+      format: 'html', key: exerciseKey, routecs: 'xingce', kav: '131', av: '143', hav: '128',
+      app: 'web', apcid: '0', deviceId: '', gav: '2',
+    };
     return {
       report: makeApiUrl('/combine/exercise/getReport', Object.assign({}, common, { no_toast: '1' })),
       solution: makeApiUrl('/combine/exercise/getSolution', common),
@@ -159,7 +182,7 @@
 
   function buildMetaUrl(requestKey) {
     return makeApiUrl('/combine/question/getMeta', {
-      requestKey, routecs: 'xingce', kav: '131', av: '142', hav: '128', app: 'web', apcid: '0', deviceId: '', gav: '2',
+      requestKey, routecs: 'xingce', kav: '131', av: '143', hav: '128', app: 'web', apcid: '0', deviceId: '', gav: '2',
     });
   }
 
@@ -220,8 +243,28 @@
   }
 
   function preferredStaticUrls(solution) {
-    const urls = solution && solution.staticUrl && Array.isArray(solution.staticUrl.urls) ? solution.staticUrl.urls.filter((item) => typeof item === 'string') : [];
-    return urls.slice().sort((a, b) => Number(/tiku\.fenbike\.cn/i.test(b)) - Number(/tiku\.fenbike\.cn/i.test(a)));
+    const staticInfo = solution && solution.staticUrl && typeof solution.staticUrl === 'object' ? solution.staticUrl : {};
+    const urls = Array.isArray(staticInfo.urls) ? staticInfo.urls.filter((item) => typeof item === 'string') : [];
+    const staticType = staticInfo.type !== null && staticInfo.type !== undefined ? Number(staticInfo.type) : null;
+    let examcatid = null;
+    try { examcatid = new URL(doc().location.href).searchParams.get('examcatid'); } catch (err) { examcatid = null; }
+    // type=1 是动态组合接口，必须带上客户端请求上下文；type=0 是现成 CDN 文件，保持原地址即可。
+    const expanded = urls.map((raw) => {
+      if (staticType === null || !Number.isFinite(staticType) || staticType === 0) return raw;
+      try {
+        const parsed = new URL(raw, doc().location.href);
+        const params = {
+          routecs: 'xingce', type: String(staticType), kav: '131', av: '143', hav: '128',
+          app: 'web', apcid: '0', deviceId: '', gav: '2',
+        };
+        for (const name of Object.keys(params)) {
+          if (!parsed.searchParams.has(name)) parsed.searchParams.set(name, params[name]);
+        }
+        if (examcatid && !parsed.searchParams.has('examcatid')) parsed.searchParams.set('examcatid', examcatid);
+        return parsed.toString();
+      } catch (err) { return raw; }
+    });
+    return expanded.sort((a, b) => Number(/tiku\.fenbike\.cn/i.test(b)) - Number(/tiku\.fenbike\.cn/i.test(a)));
   }
 
   async function loadDataset(exerciseKey, overrides) {
@@ -408,9 +451,11 @@
   }
 
   function buildModuleTable(dataset) {
-    const wrap = make('div', { class: 'fr-modules' });
+    const showCohort = hasCohortTime(dataset);
+    const wrap = make('div', { class: `fr-modules${showCohort ? '' : ' is-no-cohort'}` });
     wrap.appendChild(make('div', { class: 'fr-mod-head' },
-      make('span', { text: '大模块' }), make('span', { text: '我的正确率' }), make('span', { text: '我的用时' }), make('span', { text: '全站平均用时' }),
+      make('span', { text: '大模块' }), make('span', { text: '我的正确率' }), make('span', { text: '我的用时' }),
+      showCohort ? make('span', { text: '全站平均用时' }) : null,
     ));
     for (const m of dataset.modules) {
       const accDiff = m.cohortAccuracy !== null && m.cohortAccuracy !== undefined && m.accuracy !== null && m.accuracy !== undefined ? m.accuracy - m.cohortAccuracy : null;
@@ -440,18 +485,21 @@
         make('div', { class: 'fr-mod-main', text: duration(m.timeSec) }),
         make('div', { class: 'fr-mod-sub', text: m.myPerQuestionSec === null ? '每题用时暂无' : `每题 ${num(m.myPerQuestionSec, 1)} 秒` }),
       );
-      const cellAvg = make('div', { class: 'fr-mod-cell', 'data-label': '全站平均用时' });
-      if (m.cohortAvgTimeSec !== null && m.cohortAvgTimeSec !== undefined) {
-        cellAvg.append(
-          make('div', { class: 'fr-mod-main', text: duration(m.cohortAvgTimeSec) }),
-          make('div', { class: 'fr-mod-sub' },
-            `每题 ${num(m.avgPerQuestionSec, 1)} 秒`,
-            m.timeDeltaSec !== null ? doc().createTextNode(' · ') : null,
-            m.timeDeltaSec !== null ? deltaNode(timeDeltaText(m.timeDeltaSec), m.timeStatus === 'slower' ? 'slower' : (m.timeStatus === 'faster' ? 'faster' : 'equal')) : null,
-          ),
-        );
-      } else {
-        cellAvg.append(make('div', { class: 'fr-mod-main', text: '—' }), make('div', { class: 'fr-mod-sub', text: '需会员模考报告' }));
+      let cellAvg = null;
+      if (showCohort) {
+        cellAvg = make('div', { class: 'fr-mod-cell', 'data-label': '全站平均用时' });
+        if (m.cohortAvgTimeSec !== null && m.cohortAvgTimeSec !== undefined) {
+          cellAvg.append(
+            make('div', { class: 'fr-mod-main', text: duration(m.cohortAvgTimeSec) }),
+            make('div', { class: 'fr-mod-sub' },
+              `每题 ${num(m.avgPerQuestionSec, 1)} 秒`,
+              m.timeDeltaSec !== null ? doc().createTextNode(' · ') : null,
+              m.timeDeltaSec !== null ? deltaNode(timeDeltaText(m.timeDeltaSec), m.timeStatus === 'slower' ? 'slower' : (m.timeStatus === 'faster' ? 'faster' : 'equal')) : null,
+            ),
+          );
+        } else {
+          cellAvg.append(make('div', { class: 'fr-mod-main', text: '—' }), make('div', { class: 'fr-mod-sub', text: '暂无数据' }));
+        }
       }
       wrap.appendChild(make('div', { class: 'fr-mod-row' },
         make('div', { class: 'fr-mod-name' }, m.name, make('small', { text: `${m.total} 题` })),
@@ -566,12 +614,13 @@
   }
 
   function buildRulesSection(dataset) {
-    const visible = (state.rules || []).filter((rule) => rule.enabled !== false);
+    const hasTime = hasCohortTime(dataset);
+    const visible = (state.rules || []).filter((rule) => rule.enabled !== false && (hasTime || !isMemberDependent(rule)));
     if (!visible.length) {
       return make('section', { class: 'fr-rules-box' },
         sectionHead('重点题目', '规则驱动 · 可自定义'),
-        make('div', { class: 'fr-rule-card' }, make('div', { class: 'fr-empty' }, '还没有启用的规则。',
-          make('button', { class: 'fr-linkish', type: 'button', 'data-action': 'manage-rules', text: '去启用或新建规则 →' }),
+        make('div', { class: 'fr-rule-card' }, make('div', { class: 'fr-empty' }, '当前没有适用于本场数据的已启用规则。',
+          make('button', { class: 'fr-linkish', type: 'button', 'data-action': 'manage-rules', text: '管理规则 →' }),
         )),
       );
     }
@@ -625,6 +674,7 @@
 
   function buildReport(dataset) {
     const frag = doc().createDocumentFragment();
+    const cohortTime = hasCohortTime(dataset);
     frag.appendChild(buildHero(dataset));
     if (dataset.paperError || !dataset.paperRaw || !dataset.questions.length) {
       frag.appendChild(make('div', { class: 'fr-notice' }, `试卷题目明细未完整取到${dataset.paperError ? `（${dataset.paperError}）` : ''}，题目清单和题目级规则暂时不可用；上方模块统计仍可查看。`));
@@ -632,13 +682,9 @@
     if (dataset.metaError) {
       frag.appendChild(make('div', { class: 'fr-notice' }, `全站单题正确率未取到${dataset.metaError ? `（${dataset.metaError}）` : ''}，依赖全站正确率的规则可能没有结果。`));
     }
-    if (!dataset.member.loaded) {
+    if (dataset.memberAvailable && !dataset.member.loaded) {
       const extra = dataset.memberError ? `：${dataset.memberError}` : '';
-      frag.appendChild(make('div', { class: 'fr-notice' }, dataset.memberAvailable
-        ? `会员模考报告未取到${extra}。全站模块平均用时和依赖它的规则暂不可用；你的用时与模块统计不受影响。`
-        : '本场没有提供会员模考报告入口。全站模块平均用时与依赖它的规则暂不可用；你的用时与模块统计不受影响。'));
-    } else if (!hasCohortTime(dataset)) {
-      frag.appendChild(make('div', { class: 'fr-notice', text: '会员报告已读取，但本场没有返回全站模块平均用时；用时对比和依赖它的规则将留空。' }));
+      frag.appendChild(make('div', { class: 'fr-notice' }, `会员模考报告未取到${extra}。全站模块平均用时和依赖它的规则暂不可用；你的用时与模块统计不受影响。`));
     }
     const toolbar = make('div', { class: 'fr-toolbar' },
       make('div', { class: 'fr-toolbar-note', text: `数据源：官方报告 + 作答记录${dataset.metaError ? '' : ' + 全站正确率'}${dataset.member.loaded ? ' + 会员模考报告' : ''}。规则保存在当前浏览器。` }),
@@ -649,7 +695,7 @@
     frag.appendChild(toolbar);
 
     frag.appendChild(make('section', { class: 'fr-section' },
-      sectionHead('各模块答题概览', dataset.member.loaded ? '正确率 / 我的用时 / 全站平均用时对比' : '我的正确率与用时'),
+      sectionHead('各模块答题概览', cohortTime ? '正确率 / 我的用时 / 全站平均用时对比' : '我的正确率与用时'),
       buildModuleTable(dataset),
     ));
     frag.appendChild(buildRulesSection(dataset));
@@ -751,56 +797,91 @@
     return make('input', attrs);
   }
 
+  function editorField(labelText, control, hint, extraClass) {
+    const field = make('label', { class: `fr-field${extraClass ? ` ${extraClass}` : ''}` },
+      make('span', { class: 'fr-field-label', text: labelText }), control);
+    if (hint) field.appendChild(make('span', { class: 'fr-field-hint', text: hint }));
+    return field;
+  }
+
+  function editorSection(title, description, ...children) {
+    const copy = make('div', { class: 'fr-form-section-copy' }, make('h4', { class: 'fr-form-section-title', text: title }));
+    if (description) copy.appendChild(make('p', { class: 'fr-form-section-desc', text: description }));
+    return make('section', { class: 'fr-form-section' },
+      make('div', { class: 'fr-form-section-head' }, copy),
+      ...children,
+    );
+  }
+
   function buildEditor() {
     const draft = state.editing.draft;
     ensureDraftKindDefaults(draft);
     const title = state.editing.isNew ? '新建规则' : '编辑规则';
     const form = make('form', { class: 'fr-form', 'data-editor-form': true, onsubmit: (event) => event.preventDefault() });
 
-    const nameField = make('label', { class: 'fr-field' }, make('label', { text: '规则名称' }),
-      make('input', { class: 'fr-input', type: 'text', maxlength: '60', 'data-editor': 'name', placeholder: '例如：最会做的题反而做错', value: draft.name || '' }));
-    const kindField = make('label', { class: 'fr-field' }, make('span', { class: 'fr-field-label', text: '展示方式' }),
-      make('select', { class: 'fr-select', 'data-editor': 'kind', 'data-editor-change': 'kind', value: draft.kind },
-        ...Object.keys(KIND_LABELS).map((kind) => make('option', { value: kind, text: KIND_LABELS[kind] })),
-      ));
-    form.appendChild(make('div', { class: 'fr-form-row' }, nameField, kindField));
-    form.appendChild(make('label', { class: 'fr-field' }, make('span', { class: 'fr-field-label', text: '规则说明（可选）' }),
-      make('input', { class: 'fr-input', type: 'text', maxlength: '240', 'data-editor': 'description', placeholder: '一句话说明这条规则想找出什么题', value: draft.description || '' })));
-
-    const condHead = make('div', { class: 'fr-form-foot' },
-      make('span', { class: 'fr-field-label', text: '筛选条件' }),
-      make('div', { class: 'fr-inline' },
-        make('span', { class: 'fr-field-hint', text: '多条条件之间' }),
-        make('select', { class: 'fr-select', 'data-editor': 'logic', value: draft.filter.logic || 'and' },
-          make('option', { value: 'and', text: '全部满足（且）' }), make('option', { value: 'or', text: '任一满足（或）' })),
-      ),
+    const nameInput = make('input', {
+      class: 'fr-input', type: 'text', maxlength: '60', 'data-editor': 'name', placeholder: '例如：最会做的题反而做错', value: draft.name || '',
+    });
+    const kindSelect = make('select', { class: 'fr-select', 'data-editor': 'kind', 'data-editor-change': 'kind', value: draft.kind },
+      ...Object.keys(KIND_LABELS).map((kind) => make('option', { value: kind, text: KIND_LABELS[kind] })),
     );
-    form.appendChild(condHead);
+    form.appendChild(make('div', { class: 'fr-form-grid cols-2' },
+      editorField('规则名称', nameInput, '给规则起一个容易辨认的名字。'),
+      editorField('展示方式', kindSelect, KIND_HINTS[draft.kind] || ''),
+    ));
+    form.appendChild(editorField('规则说明（可选）', make('input', {
+      class: 'fr-input', type: 'text', maxlength: '240', 'data-editor': 'description', placeholder: '一句话说明这条规则想找出什么题', value: draft.description || '',
+    }), '会显示在规则名称下方，建议写清这条规则帮你找什么。'));
+
     const conds = make('div', { class: 'fr-conditions' });
     (draft.filter.conditions || []).forEach((condition, index) => {
       const def = core.FIELD_DEFS[condition.field] || core.FIELD_DEFS.siteAccuracy;
       if (!core.FIELD_DEFS[condition.field]) condition.field = 'siteAccuracy';
       conditionDefaults(index);
-      const fieldSelect = make('select', { class: 'fr-select', 'data-cond-field': true, 'data-editor-change': 'condition-field', 'data-index': index, 'aria-label': '条件字段', value: condition.field },
-        ...Object.entries(core.FIELD_DEFS).map(([field, item]) => make('option', { value: field, text: item.label })),
-      );
-      const opSelect = make('select', { class: 'fr-select', 'data-cond-op': true, 'data-editor-change': 'condition-op', 'data-index': index, 'aria-label': '比较方式', value: condition.op || core.OPERATORS[def.type][0][0] },
-        ...core.OPERATORS[def.type].map(([op, label]) => make('option', { value: op, text: label })),
-      );
+      const fieldSelect = make('select', {
+        class: 'fr-select', 'data-cond-field': true, 'data-editor-change': 'condition-field', 'data-index': index, 'aria-label': '条件字段', value: condition.field,
+      }, ...Object.entries(core.FIELD_DEFS).map(([field, item]) => make('option', { value: field, text: item.label })));
+      const opSelect = make('select', {
+        class: 'fr-select', 'data-cond-op': true, 'data-editor-change': 'condition-op', 'data-index': index, 'aria-label': '比较方式',
+        value: condition.op || core.OPERATORS[def.type][0][0],
+      }, ...core.OPERATORS[def.type].map(([op, label]) => make('option', { value: op, text: label })));
       const row = make('div', { class: `fr-cond${condition.op === 'between' ? ' has-second' : ''}`, 'data-condition-index': index },
         fieldSelect, opSelect, conditionValueControl(condition, def, index),
-        condition.op === 'between' ? make('input', { class: 'fr-input', type: 'number', step: 'any', 'data-cond-value2': true, 'aria-label': '第二个条件值', value: condition.value2 === undefined ? '' : condition.value2 }) : null,
-        make('button', { class: 'fr-cond-remove', type: 'button', 'data-action': 'remove-condition', 'data-index': index, title: '删除条件', 'aria-label': '删除条件', text: '×' }),
+        condition.op === 'between' ? make('input', {
+          class: 'fr-input', type: 'number', step: 'any', 'data-cond-value2': true, 'aria-label': '第二个条件值', value: condition.value2 === undefined ? '' : condition.value2,
+        }) : null,
+        make('button', {
+          class: 'fr-cond-remove', type: 'button', 'data-action': 'remove-condition', 'data-index': index, title: '删除这条条件', 'aria-label': '删除条件', text: '×',
+        }),
       );
-      conds.appendChild(row);
+      conds.appendChild(make('div', { class: 'fr-cond-item' }, row,
+        make('div', { class: 'fr-cond-hint', text: FIELD_HINTS[condition.field] || '按该字段筛选符合条件的题目。' }),
+      ));
     });
-    if (!(draft.filter.conditions || []).length) conds.appendChild(make('div', { class: 'fr-field-hint', text: '暂无条件：本场全部题目都会进入结果。' }));
-    form.appendChild(conds);
-    form.appendChild(make('button', { class: 'fr-btn', type: 'button', 'data-action': 'add-condition', text: '＋ 添加条件' }));
+    if (!(draft.filter.conditions || []).length) {
+      conds.appendChild(make('div', { class: 'fr-field-hint fr-no-conditions', text: '暂无条件：本场全部题目都会进入结果。可按需在下方添加条件。' }));
+    }
+    const condSection = make('section', { class: 'fr-form-section' },
+      make('div', { class: 'fr-form-section-head' },
+        make('div', { class: 'fr-form-section-copy' },
+          make('h4', { class: 'fr-form-section-title', text: '筛选条件' }),
+          make('p', { class: 'fr-form-section-desc', text: '先决定哪些题进入结果。条件越少结果越全；不加条件表示不筛选。' }),
+        ),
+        make('label', { class: 'fr-logic-field' }, make('span', { text: '条件关系' }),
+          make('select', { class: 'fr-select', 'data-editor': 'logic', value: draft.filter.logic || 'and' },
+            make('option', { value: 'and', text: '全部满足（且）' }), make('option', { value: 'or', text: '任一满足（或）' })),
+        ),
+      ),
+      conds,
+      make('button', { class: 'fr-btn fr-add-condition', type: 'button', 'data-action': 'add-condition', text: '＋ 添加筛选条件' }),
+      make('span', { class: 'fr-field-hint', text: '每个条件由“字段 + 比较方式 + 取值”组成；用“且”要求同时满足，用“或”满足任意一条即可。' }),
+    );
+    form.appendChild(condSection);
 
     if (draft.kind === 'list' || draft.kind === 'summary') {
-      const sortFields = draft.kind === 'summary' ? core.SUMMARY_METRICS : core.LIST_SORT_FIELDS;
-      const labelFor = (field) => (draft.kind === 'summary' ? (SUMMARY_LABELS[field] || field) : (LIST_SORT_LABELS[field] || field));
+      const isSummary = draft.kind === 'summary';
+      const sortFields = isSummary ? core.SUMMARY_METRICS : core.LIST_SORT_FIELDS;
+      const labelFor = (field) => (isSummary ? (SUMMARY_LABELS[field] || field) : (LIST_SORT_LABELS[field] || field));
       const sortField = make('select', { class: 'fr-select', 'data-editor': 'sortField', value: draft.sort && draft.sort.field },
         ...sortFields.map((field) => make('option', { value: field, text: labelFor(field) })),
       );
@@ -808,53 +889,84 @@
         make('option', { value: 'desc', text: '从高到低 / 从多到少' }), make('option', { value: 'asc', text: '从低到高 / 从少到多' }),
       );
       const limit = make('input', { class: 'fr-input', type: 'number', min: '1', max: '200', step: '1', 'data-editor': 'limit', value: draft.limit });
-      form.appendChild(make('div', { class: 'fr-form-row' },
-        make('label', { class: 'fr-field' }, make('span', { class: 'fr-field-label', text: '排序依据' }), sortField),
-        make('label', { class: 'fr-field' }, make('span', { class: 'fr-field-label', text: '排序方向' }), sortDir),
-        make('label', { class: 'fr-field' }, make('span', { class: 'fr-field-label', text: draft.kind === 'summary' ? '最多展示几组' : '最多展示几题' }), limit),
-      ));
+      form.appendChild(editorSection('排序与展示', isSummary
+        ? '先按所选指标给分组排序，再截取前几组。' : '先按所选字段给命中的题目排序，再截取前几题。',
+      make('div', { class: 'fr-form-grid cols-3' },
+        editorField('排序依据', sortField, isSummary ? '决定各组按哪个统计值比较。' : '决定题目展示的先后顺序。'),
+        editorField('排序方向', sortDir, null),
+        editorField(isSummary ? '最多展示几组' : '最多展示几题', limit, '只影响展示数量；不会改变规则实际命中的总数。'),
+      )));
     }
 
     if (draft.kind === 'list') {
-      const perEnabled = make('input', { type: 'checkbox', 'data-editor': 'perGroupEnabled', 'data-editor-change': 'per-group', checked: !!(draft.perGroup && draft.perGroup.by) });
-      const groupBox = make('div', { class: 'fr-form-row' });
-      groupBox.appendChild(make('label', { class: 'fr-check' }, perEnabled, '每个分组只取前几条'));
-      if (draft.perGroup && draft.perGroup.by) {
-        groupBox.appendChild(make('label', { class: 'fr-field' }, make('span', { class: 'fr-field-label', text: '分组字段' }),
-          make('select', { class: 'fr-select', 'data-editor': 'perGroupBy', value: draft.perGroup.by },
-            make('option', { value: 'module', text: '大模块' }), make('option', { value: 'knowledge', text: '知识点' }), make('option', { value: 'result', text: '答题结果' }))));
-        groupBox.appendChild(make('label', { class: 'fr-field' }, make('span', { class: 'fr-field-label', text: '每组取前几名' }),
-          make('input', { class: 'fr-input', type: 'number', min: '1', max: '20', step: '1', 'data-editor': 'perGroupTake', value: draft.perGroup.take || 1 })));
+      const groupOn = !!(draft.perGroup && draft.perGroup.by);
+      const perEnabled = make('input', { type: 'checkbox', 'data-editor': 'perGroupEnabled', 'data-editor-change': 'per-group', checked: groupOn });
+      const groupSection = editorSection('分组筛选（可选）', '想让每个模块、知识点或答题结果都分别保留前几题时，再开启这个选项。',
+        make('label', { class: `fr-toggle-card${groupOn ? ' is-on' : ''}` }, perEnabled,
+          make('span', { class: 'fr-toggle-copy' },
+            make('strong', { text: '每个分组只取前几条' }),
+            make('span', { class: 'fr-field-hint', text: '开启后，先在各组内部排序并各取前几名，再把各组结果合在一起。例如“每个大模块最耗时的 1 道题”。' }),
+          ),
+        ),
+      );
+      if (groupOn) {
+        groupSection.appendChild(make('div', { class: 'fr-form-grid cols-2 fr-subpanel' },
+          editorField('按什么分组', make('select', { class: 'fr-select', 'data-editor': 'perGroupBy', value: draft.perGroup.by },
+            make('option', { value: 'module', text: '大模块' }), make('option', { value: 'knowledge', text: '知识点' }), make('option', { value: 'result', text: '答题结果' }),
+          ), '同一组里的题会放在一起比较。'),
+          editorField('每组取前几名', make('input', { class: 'fr-input', type: 'number', min: '1', max: '20', step: '1', 'data-editor': 'perGroupTake', value: draft.perGroup.take || 1 }),
+            '允许 1–20。这里按上面选定的排序依据取前 N 条。'),
+        ));
       }
-      form.appendChild(groupBox);
+      form.appendChild(groupSection);
     }
+
     if (draft.kind === 'summary') {
-      form.appendChild(make('div', { class: 'fr-form-row' },
-        make('label', { class: 'fr-field' }, make('span', { class: 'fr-field-label', text: '按什么分组' }),
-          make('select', { class: 'fr-select', 'data-editor': 'groupBy', value: draft.groupBy || 'knowledge' },
-            make('option', { value: 'knowledge', text: '主知识点' }), make('option', { value: 'module', text: '大模块' }), make('option', { value: 'result', text: '答题结果' }))),
-        make('div', { class: 'fr-field' }, make('span', { class: 'fr-field-label', text: '每组显示的指标' }),
-          make('div', { class: 'fr-checks' }, ...core.SUMMARY_METRICS.map((metric) => make('label', { class: 'fr-check' },
-            make('input', { type: 'checkbox', 'data-column': true, value: metric, checked: (draft.columns || []).includes(metric) }), SUMMARY_LABELS[metric],
-          )))),
+      const groupBy = make('select', { class: 'fr-select', 'data-editor': 'groupBy', value: draft.groupBy || 'knowledge' },
+        make('option', { value: 'knowledge', text: '主知识点' }), make('option', { value: 'module', text: '大模块' }), make('option', { value: 'result', text: '答题结果' }),
+      );
+      const metricField = make('div', { class: 'fr-field' },
+        make('span', { class: 'fr-field-label', text: '每组显示的指标' }),
+        make('div', { class: 'fr-check-grid' }, ...core.SUMMARY_METRICS.map((metric) => make('label', { class: 'fr-option-check' },
+          make('input', { type: 'checkbox', 'data-column': true, value: metric, checked: (draft.columns || []).includes(metric) }), SUMMARY_LABELS[metric],
+        ))),
+        make('span', { class: 'fr-field-hint', text: '可多选，至少保留一项。例如按知识点分组后查看题量、正确率和平均用时。' }),
+      );
+      form.appendChild(editorSection('分组与指标', '把命中的题目按共同特征归类，再选择每组要展示的统计项。',
+        editorField('按什么分组', groupBy, '同一个知识点或模块的题会汇总成一行。', 'fr-field-narrow'),
+        metricField,
       ));
     }
+
     if (draft.kind === 'metric') {
-      form.appendChild(make('label', { class: 'fr-field' }, make('span', { class: 'fr-field-label', text: '统计指标' }),
-        make('select', { class: 'fr-select', 'data-editor': 'metric', value: draft.metric || 'count' },
-          ...core.SUMMARY_METRICS.map((metric) => make('option', { value: metric, text: SUMMARY_LABELS[metric] })))));
+      const metricSection = editorSection('统计指标', '只输出一个汇总数值，适合在规则标签上快速查看整体情况。',
+        editorField('统计指标', make('select', { class: 'fr-select', 'data-editor': 'metric', value: draft.metric || 'count' },
+          ...core.SUMMARY_METRICS.map((metric) => make('option', { value: metric, text: SUMMARY_LABELS[metric] }))),
+        '例如选择“题量”可统计命中多少题；选择“正确率”可查看这些题的整体正确率。', 'fr-field-narrow'),
+      );
+      form.appendChild(metricSection);
     }
-    form.appendChild(make('label', { class: 'fr-check' }, make('input', { type: 'checkbox', 'data-editor': 'enabled', checked: draft.enabled !== false }), '启用这条规则（启用后会出现在复盘报告的规则标签中）'));
-    const foot = make('div', { class: 'fr-form-foot' },
-      make('div', { class: 'fr-inline' },
-        make('button', { class: 'fr-btn is-primary', type: 'button', 'data-action': 'save-rule', text: '保存规则' }),
-        make('button', { class: 'fr-btn', type: 'button', 'data-action': 'cancel-edit', text: '取消' }),
+
+    const enabledOn = draft.enabled !== false;
+    form.appendChild(make('label', { class: `fr-toggle-card fr-enable-card${enabledOn ? ' is-on' : ''}` },
+      make('input', { type: 'checkbox', 'data-editor': 'enabled', checked: enabledOn }),
+      make('span', { class: 'fr-toggle-copy' },
+        make('strong', { text: '启用这条规则' }),
+        make('span', { class: 'fr-field-hint', text: '启用后会出现在复盘报告的规则标签中并参与计算；关闭后配置仍会保存，只是不展示。' }),
       ),
+    ));
+    form.appendChild(make('div', { class: 'fr-form-actions' },
+      make('button', { class: 'fr-btn is-primary', type: 'button', 'data-action': 'save-rule', text: '保存规则' }),
+      make('button', { class: 'fr-btn', type: 'button', 'data-action': 'cancel-edit', text: '取消' }),
       make('span', { class: 'fr-field-hint', text: '保存后立即按当前试卷重新计算。' }),
-    );
-    form.appendChild(foot);
+    ));
     return make('section', { class: 'fr-editor' },
-      make('div', { class: 'fr-editor-head' }, make('h3', { class: 'fr-editor-title', text: title })),
+      make('div', { class: 'fr-editor-head' },
+        make('div', null,
+          make('h3', { class: 'fr-editor-title', text: title }),
+          make('div', { class: 'fr-editor-sub', text: '按步骤填写即可：先定范围和条件，再选展示方式，最后保存。' }),
+        ),
+      ),
       form,
     );
   }
@@ -935,36 +1047,32 @@
     ensureHost();
     rootEl.hidden = false;
     rootEl.style.display = 'flex';
-    const previousScroll = contentEl ? contentEl.scrollTop : 0;
-    clear(rootEl);
-    const sheet = make('div', { class: 'fr-sheet' });
-    const header = buildHeader(state.dataset);
-    const content = make('div', { class: 'fr-content' });
+    const previousScroll = contentEl.scrollTop;
+    const frag = doc().createDocumentFragment();
 
     if (state.view === 'manager') {
-      content.appendChild(buildManager());
+      frag.appendChild(buildManager());
     } else if (!state.dataset && state.loading) {
-      content.appendChild(make('div', { class: 'fr-state' },
+      frag.appendChild(make('div', { class: 'fr-state' },
         make('div', { class: 'fr-spinner' }),
         make('div', { class: 'fr-state-title', text: '正在读取本场数据…' }),
         make('div', { class: 'fr-state-text', text: '正在向粉笔读取官方报告、作答记录、试卷内容和全站统计。' }),
       ));
     } else if (!state.dataset && state.error) {
-      content.appendChild(make('div', { class: 'fr-state' },
+      frag.appendChild(make('div', { class: 'fr-state' },
         make('div', { class: 'fr-state-title', text: '暂时读不到这场复盘数据' }),
         make('div', { class: 'fr-fatal', text: state.error }),
         make('div', { class: 'fr-state-text', text: '请确认已登录粉笔、已经交卷，并稍后重试。' }),
         make('button', { class: 'fr-btn is-primary', type: 'button', 'data-action': 'refresh', text: '重新读取' }),
       ));
     } else if (state.dataset) {
-      content.appendChild(buildReport(state.dataset));
+      frag.appendChild(buildReport(state.dataset));
     } else {
-      content.appendChild(make('div', { class: 'fr-state' }, make('div', { class: 'fr-state-text', text: '还没有读取试卷。' }),
+      frag.appendChild(make('div', { class: 'fr-state' }, make('div', { class: 'fr-state-text', text: '还没有读取试卷。' }),
         make('button', { class: 'fr-btn is-primary', type: 'button', 'data-action': 'refresh', text: '开始读取' })));
     }
-    sheet.append(header, content);
-    rootEl.appendChild(make('div', { class: 'fr-backdrop', 'data-action': 'backdrop' }, sheet));
-    contentEl = content;
+    headerEl.replaceChildren(buildHeader(state.dataset));
+    contentEl.replaceChildren(frag);
     contentEl.scrollTop = previousScroll;
   }
 
@@ -979,6 +1087,11 @@
     shadow.appendChild(style);
     rootEl = make('div', { class: 'fr-root', hidden: true });
     rootEl.style.display = 'none';
+    const sheet = make('div', { class: 'fr-sheet' });
+    headerEl = make('div', { class: 'fr-header-mount' });
+    contentEl = make('div', { class: 'fr-content' });
+    sheet.append(headerEl, contentEl);
+    rootEl.appendChild(make('div', { class: 'fr-backdrop', 'data-action': 'backdrop' }, sheet));
     shadow.appendChild(rootEl);
     doc().body.appendChild(host);
     rootEl.addEventListener('click', handleRootClick);

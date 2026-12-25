@@ -3,7 +3,7 @@
 // @namespace    https://www.bilibili.com/
 // @version      2026-12-05.8
 // @description  稳定版音量增强，GainNode最高300%，带左下角控制条
-// @author       You
+// @author       zeemood
 // @match        https://www.bilibili.com/video/*
 // @match        https://www.bilibili.com/list/*
 // @icon         https://www.bilibili.com/favicon.ico

@@ -1,6 +1,7 @@
 // ==UserScript==
 // @name         FoxBili助手
 // @namespace    local.foxbili.assistant
+// @author       zeemood
 // @version      1.0.1
 // @description  FoxBili助手：悬浮按钮、题目纯文本/图片复制与 AI 侧栏联动、六面体展开图 3D 折叠、划词查词、生词本、WebDAV 同步、隐藏解析视频、使用须知与检查更新
 // @updateURL    https://v4.gh-proxy.org/https://github.com/zeemood/tampermonkey-scripts/blob/master/fenbi/fenbi.foxbili-assistant.user.js

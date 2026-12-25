@@ -1,3 +1,7 @@
+/*!
+ * FoxBili 助手六面体模块
+ * @author zeemood
+ */
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 

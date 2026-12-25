@@ -1,0 +1,240 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>FoxBili 六面体 · 展开图 3D 折叠</title>
+<link rel="stylesheet" href="./cube/cube.css?v=1.0.1">
+</head>
+<body>
+
+<div id="app">
+  <button id="drawer-left-btn" class="drawer-handle left">☰ 展开图</button>
+  <button id="drawer-right-btn" class="drawer-handle right">控制 ⚙</button>
+  <div id="backdrop"></div>
+
+  <aside class="sidebar" id="sidebar-left">
+    <div class="sidebar-head">
+      <div>
+        <h1>FoxBili <span>六面体</span></h1>
+        <div class="subtitle">选择展开图 → 贴图对齐 → 折叠成 3D 六面体</div>
+      </div>
+      <button class="collapse-btn" data-close="left" title="收起">✕</button>
+    </div>
+
+    <div>
+      <h3 class="section-title">
+        ① 展开图类型
+        <span class="count-badge" id="type-count">64 种</span>
+      </h3>
+
+      <div class="filter-box">
+        <div class="filter-row">
+          <div class="filter-cell">
+            <label>第1行</label>
+            <select id="row-1">
+              <option value="">不限</option>
+              <option value="1">1</option>
+              <option value="2">2</option>
+              <option value="3">3</option>
+              <option value="4">4</option>
+              <option value="0">0</option>
+            </select>
+          </div>
+          <div class="filter-cell">
+            <label>第2行</label>
+            <select id="row-2">
+              <option value="">不限</option>
+              <option value="1">1</option>
+              <option value="2">2</option>
+              <option value="3">3</option>
+              <option value="4">4</option>
+              <option value="0">0</option>
+            </select>
+          </div>
+          <div class="filter-cell">
+            <label>第3行</label>
+            <select id="row-3">
+              <option value="">不限</option>
+              <option value="1">1</option>
+              <option value="2">2</option>
+              <option value="3">3</option>
+              <option value="4">4</option>
+              <option value="0">0</option>
+            </select>
+          </div>
+          <div class="filter-cell">
+            <label>第4行</label>
+            <select id="row-4">
+              <option value="">不限</option>
+              <option value="1">1</option>
+              <option value="2">2</option>
+              <option value="3">3</option>
+              <option value="4">4</option>
+              <option value="0">0</option>
+            </select>
+          </div>
+        </div>
+        <div class="chip-row" id="profile-chips"></div>
+      </div>
+
+      <div id="type-grid"></div>
+    </div>
+
+    <div>
+      <h3 class="section-title">② 上传展开图</h3>
+      <button class="btn full" id="btn-upload">📁 选择图片 / 拍照</button>
+      <input type="file" id="file-input" accept="image/*" hidden>
+
+      <button class="btn full" id="btn-clipboard" style="margin-top:8px;">📋 读取剪贴板截图</button>
+      <div class="paste-helper" id="paste-helper">
+        <textarea id="paste-area" placeholder="长按此处粘贴截图（桌面可按 Ctrl+V）..."></textarea>
+        <p class="hint" style="margin:6px 0 0;">若浏览器未自动读取剪贴板，请长按输入框粘贴，或使用上方“选择图片”。</p>
+      </div>
+
+      <div class="btn-row">
+        <button class="btn" id="btn-sample">使用示例图</button>
+        <button class="btn" id="btn-autofit">自动适应</button>
+      </div>
+      <p class="hint">桌面也可直接拖拽图片到中间画布；平板建议使用“读取剪贴板截图”或“选择图片”。</p>
+    </div>
+  </aside>
+
+  <main id="stage">
+    <div id="align-view">
+      <canvas id="align-canvas"></canvas>
+      <div id="align-empty">
+        <div class="big">▦</div>
+        <div>请选择图片 / 读取剪贴板 / 使用示例图</div>
+      </div>
+    </div>
+    <div id="three-view">
+      <div id="view-axis-hud" aria-hidden="true">
+        <svg viewBox="-56 -54 112 100" aria-hidden="true" focusable="false">
+          <g id="axis-triad">
+            <line x1="0" y1="0" x2="0" y2="-32" stroke="#22a06b" stroke-width="3.5" stroke-linecap="round"/>
+            <path d="M0 -39 L-5 -31 L5 -31 Z" fill="#22a06b"/>
+            <text x="-4" y="-45" fill="#17885a" font-size="12" font-weight="800">Y</text>
+            <line x1="0" y1="0" x2="-25" y2="21" stroke="#3a7bd5" stroke-width="3.5" stroke-linecap="round"/>
+            <path d="M-30 26 L-20 24 L-26 16 Z" fill="#3a7bd5"/>
+            <text x="-44" y="31" fill="#2f6bc0" font-size="12" font-weight="800">Z</text>
+          </g>
+          <circle cx="0" cy="0" r="18" fill="none" stroke="#e25555" stroke-width="2.2" stroke-dasharray="4 4"/>
+          <circle cx="0" cy="0" r="7" fill="#ffffff" stroke="#e25555" stroke-width="2.2"/>
+          <circle cx="0" cy="0" r="2.4" fill="#e25555"/>
+          <text x="28" y="4" fill="#cf4444" font-size="11" font-weight="800">视</text>
+        </svg>
+        <div class="hud-title">动态视图三轴</div>
+        <div class="hud-caption" id="hud-caption">等待折叠完成</div>
+      </div>
+    </div>
+  </main>
+
+  <aside class="sidebar" id="sidebar-right">
+    <div class="sidebar-head">
+      <div>
+        <h1 style="font-size:14px;">控制面板</h1>
+        <div class="subtitle">贴图对齐 / 折叠 / 动态三轴旋转</div>
+      </div>
+      <button class="collapse-btn" data-close="right" title="收起">✕</button>
+    </div>
+
+    <div id="align-controls">
+      <h3 class="section-title">图片对齐调整</h3>
+
+      <div class="dir-pad">
+        <button class="btn" id="btn-img-ccw" title="逆时针平滑旋转 90°">↺ 90°</button>
+        <button class="btn center" id="btn-img-180" title="平滑旋转 180°">180°</button>
+        <button class="btn" id="btn-img-cw" title="顺时针平滑旋转 90°">↻ 90°</button>
+      </div>
+
+      <div class="slider-row">
+        <label>旋转</label>
+        <input type="range" id="img-rot" min="-180" max="180" step="0.5" value="0">
+        <span class="val" id="img-rot-val">0°</span>
+      </div>
+
+      <div class="slider-row">
+        <label>缩放</label>
+        <input type="range" id="img-scale" min="0.01" max="100" step="0.01" value="1">
+        <span class="val" id="img-scale-val">1.00×</span>
+      </div>
+      <div class="zoom-btns">
+        <button class="btn small" id="btn-zoom-out">− 缩小</button>
+        <button class="btn small" id="btn-zoom-in">+ 放大</button>
+      </div>
+      <p class="hint">拖拽画布平移，<b>滚轮/双指</b>缩放（最大 100×）。方向键每次平滑旋转 <b>90°</b>。</p>
+      <div class="divider"></div>
+      <button class="btn primary full" id="btn-generate">③ 生成 3D 纸盒</button>
+      <div class="btn-row">
+        <button class="btn" id="btn-reset-align">重置对齐</button>
+      </div>
+    </div>
+
+    <div id="three-controls">
+      <h3 class="section-title">折叠控制</h3>
+      <div class="slider-row">
+        <label>折叠</label>
+        <input type="range" id="fold-slider" min="0" max="100" step="0.5" value="0">
+        <span class="val" id="fold-val">0%</span>
+      </div>
+      <div class="btn-row">
+        <button class="btn" id="btn-unfold">展开 0%</button>
+        <button class="btn primary" id="btn-fold">折叠 100%</button>
+      </div>
+
+      <div class="divider"></div>
+
+      <h3 class="section-title">动态三轴 <span class="axis-state" id="axis-state">仅三面视角可用</span></h3>
+      <p class="hint" style="margin:0 0 7px;">三轴取自<b>当前视野</b>，不绑定某一面；每次旋转完成后，按新的三面视角重建。</p>
+      <div class="axis-panel">
+        <div class="axis-row axis-z">
+          <div class="axis-label"><b><span class="axis-dot"></span>Z · 前后轴</b><small>上下翻转</small></div>
+          <div class="axis-actions">
+            <button class="btn" id="btn-rot-up" title="绕当前 Z 轴向上翻转 90°" disabled>↑ 上翻</button>
+            <button class="btn" id="btn-rot-down" title="绕当前 Z 轴向下翻转 90°" disabled>↓ 下翻</button>
+          </div>
+        </div>
+        <div class="axis-row axis-y">
+          <div class="axis-label"><b><span class="axis-dot"></span>Y · 顶底轴</b><small>左右转动</small></div>
+          <div class="axis-actions">
+            <button class="btn" id="btn-rot-left" title="绕当前 Y 轴向左转动 90°" disabled>← 左转</button>
+            <button class="btn" id="btn-rot-right" title="绕当前 Y 轴向右转动 90°" disabled>→ 右转</button>
+          </div>
+        </div>
+        <div class="axis-row axis-x">
+          <div class="axis-label"><b><span class="axis-dot"></span>视 · 法线</b><small>画面旋转</small></div>
+          <div class="axis-actions">
+            <button class="btn" id="btn-rot-ccw-z" title="绕当前视线轴逆时针旋转 90°" disabled>↺ 逆时针</button>
+            <button class="btn" id="btn-rot-cw-z" title="绕当前视线轴顺时针旋转 90°" disabled>↻ 顺时针</button>
+          </div>
+        </div>
+      </div>
+      <p class="hint">
+        只有<b>三面可见</b>且旋转停稳后可用。右转始终朝当前视野的右侧转动面，上下翻转后仍保持同一方向；上下翻转同理。
+      </p>
+      <div class="btn-row">
+        <button class="btn primary full" id="btn-rot-correct" title="回到图一所示的三面视角">⟲ 回到三面视角</button>
+      </div>
+
+      <div class="divider"></div>
+      <div class="btn-row">
+        <button class="btn" id="btn-back-align">← 重新对齐</button>
+        <button class="btn" id="btn-reselect">重选展开图</button>
+      </div>
+    </div>
+  </aside>
+</div>
+
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+    "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+  }
+}
+</script>
+
+<script type="module" src="./cube/cube.js?v=1.0.1"></script>
+</body>
+</html>

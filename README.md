@@ -8,7 +8,7 @@
 
 | 目录 | 脚本 | 主要功能 | 说明 |
 | --- | --- | --- | --- |
-| `fenbi/` | **FoxBili 助手** | 粉笔行测题目复制、划词查词、生词本、WebDAV 同步、隐藏解析视频、检查更新 | [查看详情](fenbi/README.md) |
+| `fenbi/` | **FoxBili 助手** | 粉笔行测题目复制、划词查词、生词本、WebDAV 同步、隐藏解析视频、六面体展开图、检查更新 | [查看详情](fenbi/README.md) |
 | `bilibili/` | **Bilibili 音量突破 100%** | 音量增强最高至 300%，左下角提供控制条 | [查看脚本](bilibili/volume.tune.user.js) |
 | `chaogejiaoyu/` | **超格教育字幕调整按钮** | 调整字幕大小、底部居中半透明底色、倍速下拉控制，兼容双窗口 | [查看脚本](chaogejiaoyu/SubtitlesCtrlBar.user.js) |
 

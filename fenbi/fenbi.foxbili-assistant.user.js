@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         FoxBili助手
 // @namespace    local.foxbili.assistant
-// @version      1.0.0
-// @description  FoxBili助手：悬浮按钮、题目纯文本/图片复制与 AI 侧栏联动、划词查词、生词本、WebDAV 同步、隐藏解析视频、使用须知与检查更新
+// @version      1.0.1
+// @description  FoxBili助手：悬浮按钮、题目纯文本/图片复制与 AI 侧栏联动、六面体展开图 3D 折叠、划词查词、生词本、WebDAV 同步、隐藏解析视频、使用须知与检查更新
 // @updateURL    https://v4.gh-proxy.org/https://github.com/zeemood/tampermonkey-scripts/blob/master/fenbi/fenbi.foxbili-assistant.user.js
 // @downloadURL  https://v4.gh-proxy.org/https://github.com/zeemood/tampermonkey-scripts/blob/master/fenbi/fenbi.foxbili-assistant.user.js
 // @match        https://spa.fenbi.com/*
@@ -25,11 +25,14 @@
 // @connect      search.people.cn
 // @connect      dav.jianguoyun.com
 // @connect      *
-// @resource     foxbiliAssistantCss https://v4.gh-proxy.org/https://raw.githubusercontent.com/zeemood/tampermonkey-scripts/master/fenbi/styles/foxbili-assistant.css?v=1.0.0
-// @resource     foxbiliTiCopierCss https://v4.gh-proxy.org/https://raw.githubusercontent.com/zeemood/tampermonkey-scripts/master/fenbi/styles/ti-copier.css?v=1.0.0
-// @resource     foxbiliWebdavCss https://v4.gh-proxy.org/https://raw.githubusercontent.com/zeemood/tampermonkey-scripts/master/fenbi/styles/webdav.css?v=1.0.0
-// @resource     foxbiliHoverDictCss https://v4.gh-proxy.org/https://raw.githubusercontent.com/zeemood/tampermonkey-scripts/master/fenbi/styles/hover-dict.css?v=1.0.0
-// @resource     foxbiliWechatRewardQr https://v4.gh-proxy.org/https://raw.githubusercontent.com/zeemood/tampermonkey-scripts/master/fenbi/assets/wechat-donate.png?v=1.0.0
+// @resource     foxbiliAssistantCss https://v4.gh-proxy.org/https://raw.githubusercontent.com/zeemood/tampermonkey-scripts/master/fenbi/styles/foxbili-assistant.css?v=1.0.1
+// @resource     foxbiliTiCopierCss https://v4.gh-proxy.org/https://raw.githubusercontent.com/zeemood/tampermonkey-scripts/master/fenbi/styles/ti-copier.css?v=1.0.1
+// @resource     foxbiliWebdavCss https://v4.gh-proxy.org/https://raw.githubusercontent.com/zeemood/tampermonkey-scripts/master/fenbi/styles/webdav.css?v=1.0.1
+// @resource     foxbiliHoverDictCss https://v4.gh-proxy.org/https://raw.githubusercontent.com/zeemood/tampermonkey-scripts/master/fenbi/styles/hover-dict.css?v=1.0.1
+// @resource     foxbiliWechatRewardQr https://v4.gh-proxy.org/https://raw.githubusercontent.com/zeemood/tampermonkey-scripts/master/fenbi/assets/wechat-donate.png?v=1.0.1
+// @resource     foxbiliCubeHtml https://v4.gh-proxy.org/https://raw.githubusercontent.com/zeemood/tampermonkey-scripts/master/fenbi/cube.html?v=1.0.1
+// @resource     foxbiliCubeCss https://v4.gh-proxy.org/https://raw.githubusercontent.com/zeemood/tampermonkey-scripts/master/fenbi/cube/cube.css?v=1.0.1
+// @resource     foxbiliCubeJs https://v4.gh-proxy.org/https://raw.githubusercontent.com/zeemood/tampermonkey-scripts/master/fenbi/cube/cube.js?v=1.0.1
 // @license      AGPL-3.0-only
 // @noframes
 // ==/UserScript==
@@ -44,7 +47,7 @@
         return String(GM_info.script.version);
       }
     } catch (err) { /* 使用内置版本号兜底 */ }
-    return '1.0.0';
+    return '1.0.1';
   })();
   // jsDelivr 的 @main 可能长时间返回旧缓存；版本检查、更新页和主样式统一走已验证可达的 gh-proxy。
   const UPDATE_SCRIPT_URL = 'https://v4.gh-proxy.org/https://github.com/zeemood/tampermonkey-scripts/blob/master/fenbi/fenbi.foxbili-assistant.user.js';
@@ -74,6 +77,9 @@
   const WEBDAV_CSS_RESOURCE_NAME = 'foxbiliWebdavCss';
   const HOVER_DICT_CSS_RESOURCE_NAME = 'foxbiliHoverDictCss';
   const HOVER_DICT_SETTING_KEY = 'fa.feature.hover-dict';
+  const CUBE_HTML_RESOURCE_NAME = 'foxbiliCubeHtml';
+  const CUBE_CSS_RESOURCE_NAME = 'foxbiliCubeCss';
+  const CUBE_JS_RESOURCE_NAME = 'foxbiliCubeJs';
   function migrateStorageKeys(storage) {
     if (!storage) return;
     let keys = [];
@@ -796,6 +802,35 @@
     if (acknowledgedVersion !== String(VERSION)) openNoticeModal();
   }
 
+  function buildCubePageHtml() {
+    const template = GM_getResourceText(CUBE_HTML_RESOURCE_NAME) || '';
+    const css = GM_getResourceText(CUBE_CSS_RESOURCE_NAME) || '';
+    const js = GM_getResourceText(CUBE_JS_RESOURCE_NAME) || '';
+    if (!template || !css || !js) return '';
+    const styleTag = '<style>\n' + css.replace(/<\/style/gi, '<\\/style') + '\n</style>';
+    const scriptTag = '<script type="module">\n' + js.replace(/<\/script/gi, '<\\/script') + '\n</' + 'script>';
+    const html = template
+      .replace(/<link\b[^>]*\bhref="\.\/cube\/cube\.css(?:\?[^"]*)?"[^>]*>/i, () => styleTag)
+      .replace(/<script\b[^>]*\bsrc="\.\/cube\/cube\.js(?:\?[^"]*)?"[^>]*><\/script>/i, () => scriptTag);
+    return html.includes('<style>') && html.includes('<script type="module">') ? html : '';
+  }
+
+  function openCubePage() {
+    const html = buildCubePageHtml();
+    if (!html) {
+      window.alert('六面体页面资源尚未加载，请更新 FoxBili 助手后重试。');
+      return;
+    }
+    try {
+      // Tampermonkey 资源由扩展本地读取，组装为 Blob 才能以 text/html 打开并执行 ES Module。
+      const url = URL.createObjectURL(new Blob([html], { type: 'text/html;charset=utf-8' }));
+      window.open(url, '_blank', 'noopener,noreferrer');
+    } catch (err) {
+      console.warn('[FoxBili助手] 六面体页面启动失败', err);
+      window.alert('六面体页面启动失败，请更新 FoxBili 助手后重试。');
+    }
+  }
+
   function openPanel() {
     if (panelOpen || !root || !fab) return;
     panelOpen = true;
@@ -832,6 +867,10 @@
           </div>
           <button class="fa-feature-row fa-action" type="button" data-action="wordbook" data-title="打开生词本">
             <span class="fa-feature-name">生词本</span>
+            <span class="fa-chevron" aria-hidden="true">›</span>
+          </button>
+          <button class="fa-feature-row fa-action" type="button" data-action="cube" data-title="打开六面体展开图">
+            <span class="fa-feature-name">六面体</span>
             <span class="fa-chevron" aria-hidden="true">›</span>
           </button>
           <button class="fa-feature-row fa-action" type="button" data-action="webdav" data-title="打开 WebDAV 设置">
@@ -876,6 +915,10 @@
       const module = moduleApi('hoverDict');
       closePanel();
       if (module && typeof module.openWordbook === 'function') module.openWordbook();
+    });
+    panel.querySelector('[data-action="cube"]').addEventListener('click', () => {
+      closePanel();
+      openCubePage();
     });
     panel.querySelector('[data-action="webdav"]').addEventListener('click', () => {
       const module = moduleApi('webdav');

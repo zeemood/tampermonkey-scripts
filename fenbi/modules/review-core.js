@@ -578,7 +578,11 @@
 
   function sortQuestions(items, sort) {
     const field = sort.field;
-    const direction = sort.direction === 'asc' ? 1 : -1;
+    // moduleTimeRank 的 1 表示模块内最慢。界面的“从高到低”指用时从多到少，
+    // 因此排名数字要对调方向：从高到低 = 排名靠前（1、2…），而不是数字大的先展示。
+    const direction = field === 'moduleTimeRank'
+      ? (sort.direction === 'asc' ? -1 : 1)
+      : (sort.direction === 'asc' ? 1 : -1);
     return items.slice().sort((a, b) => {
       const left = a[field];
       const right = b[field];
@@ -662,7 +666,8 @@
       }
       selected = [];
       for (const items of groups.values()) selected.push(...sortQuestions(items, rule.sort).slice(0, rule.perGroup.take));
-      selected.sort((a, b) => (a.moduleIndex - b.moduleIndex) || (a.number - b.number));
+      // 各组先按同一排序取前 N 题；合并后仍按该排序展示，并统一受“最多展示几题”限制。
+      selected = sortQuestions(selected, rule.sort).slice(0, rule.limit);
     } else {
       selected = sortQuestions(filtered, rule.sort).slice(0, rule.limit);
     }

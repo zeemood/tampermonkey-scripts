@@ -25,12 +25,10 @@
   const TOUCH_GUARD_STYLE_ID = 'foxbili-touch-lookup-guard-style';
   const QUESTION_LOOKUP_CLASS = 'foxbili-question-lookup';
   const QUESTION_LOOKUP_STYLE_ID = 'foxbili-question-lookup-guard-style';
+  const QUESTION_LOOKUP_EVENT = 'foxbili:question-lookup-change';
   const QUESTION_LOOKUP_CSS =
     'html.' + QUESTION_LOOKUP_CLASS + ' app-draft, html.' + QUESTION_LOOKUP_CLASS + ' app-draft canvas {' +
       'pointer-events:none!important;-webkit-user-drag:none!important;cursor:text!important;' +
-    '}' +
-    'html.' + QUESTION_LOOKUP_CLASS + ' .draft-sheet, html.' + QUESTION_LOOKUP_CLASS + ' .draft-sheet * {' +
-      '-webkit-user-select:text!important;user-select:text!important;' +
     '}';
   const TOUCH_GUARD_CSS =
     'html.foxbili-touch-lookup, html.foxbili-touch-lookup body {' +
@@ -52,6 +50,7 @@
   let highlightEl = null;
   let tipEl = null;
   let chipEl = null;
+  let modeButton = null;
   let chipHit = null;
   let lastPointerType = '';
   let touchLookupMode = false;
@@ -78,6 +77,9 @@
   let selectionTimer = 0;
   let holdSelectionUntil = 0;
   let pointerDownForSelection = false;
+  let questionLookupPinned = false;
+  let questionKeyHeld = false;
+  let questionLookupSelecting = false;
   let querySeq = 0;
   let currentWord = '';
   let currentData = null;
@@ -215,17 +217,23 @@
     if (guard.textContent !== TOUCH_GUARD_CSS) guard.textContent = TOUCH_GUARD_CSS;
   }
 
-  // 划词查词开启时，让官方手写画布不再截获指针；同时确保题干和选项文字可局部选取。
+  function notifyQuestionLookupChange() {
+    try {
+      document.dispatchEvent(new CustomEvent(QUESTION_LOOKUP_EVENT, {
+        detail: { enabled: questionLookupPinned },
+      }));
+    } catch (err) { /* ignore */ }
+  }
+
+  // 只在划词活动期间让官方手写 canvas 暂时不接指针事件，不改它的尺寸、样式或笔画。
   function syncQuestionLookupGuard() {
     const root = document.documentElement;
     if (!root) return;
-    const active = !!(enabled && !pageOpen);
+    if (modeButton) modeButton.hidden = !(enabled && !pageOpen && questionLookupPinned);
+    const active = !!(enabled && !pageOpen &&
+      (questionLookupPinned || questionKeyHeld || questionLookupSelecting));
     root.classList.toggle(QUESTION_LOOKUP_CLASS, active);
-    if (!active) {
-      const old = document.getElementById(QUESTION_LOOKUP_STYLE_ID);
-      if (old) old.remove();
-      return;
-    }
+    if (!active) return;
     let guard = document.getElementById(QUESTION_LOOKUP_STYLE_ID);
     if (!guard) {
       guard = document.createElement('style');
@@ -1165,17 +1173,48 @@
     chipEl.addEventListener('click', onChipClick);
     shadow.appendChild(chipEl);
 
+    modeButton = document.createElement('button');
+    modeButton.className = 'ed-question-mode';
+    modeButton.type = 'button';
+    modeButton.hidden = true;
+    modeButton.setAttribute('aria-label', '退出题目自由划词，恢复手写');
+    modeButton.innerHTML =
+      '<span class="ed-question-mode-dot" aria-hidden="true"></span>' +
+      '<span>题目划词中</span><span class="ed-question-mode-sep" aria-hidden="true">·</span>' +
+      '<span class="ed-question-mode-exit">恢复手写</span>';
+    modeButton.addEventListener('pointerdown', (event) => {
+      holdSelectionUntil = Date.now() + 1500;
+      event.stopPropagation();
+    });
+    modeButton.addEventListener('click', (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+      holdSelectionUntil = Date.now() + 1500;
+      setQuestionLookupMode(false);
+    });
+    shadow.appendChild(modeButton);
+
     document.documentElement.appendChild(host);
     attachKeyHandler();
+    syncQuestionLookupGuard();
   }
 
   function attachKeyHandler() {
     if (keyHandlerAttached) return;
     document.addEventListener('keydown', onGlobalKeyDown, true);
+    document.addEventListener('keyup', onGlobalKeyUp, true);
+    window.addEventListener('blur', onQuestionLookupBlur);
     keyHandlerAttached = true;
   }
 
   function onGlobalKeyDown(event) {
+    if (event.key === 'Alt') {
+      if (event.repeat || !enabled || pageOpen || questionLookupPinned ||
+          pointerDownForSelection || touchSession) return;
+      questionKeyHeld = true;
+      syncQuestionLookupGuard();
+      return;
+    }
     if (event.key !== 'Escape') return;
     if (pageOpen) {
       if (pageQuery) {
@@ -1187,6 +1226,12 @@
       event.stopPropagation();
       return;
     } else {
+      if (questionLookupPinned) {
+        event.preventDefault();
+        event.stopPropagation();
+        setQuestionLookupMode(false);
+        return;
+      }
       const floatingOpen = (tipEl && !tipEl.hidden) || (chipEl && !chipEl.hidden);
       if (floatingOpen || selectionTimer) {
         if (floatingOpen) {
@@ -1197,6 +1242,43 @@
         hideTip();
       }
     }
+  }
+
+  function onGlobalKeyUp(event) {
+    if (event.key !== 'Alt' || !questionKeyHeld) return;
+    questionKeyHeld = false;
+    syncQuestionLookupGuard();
+  }
+
+  function onQuestionLookupBlur() {
+    if (!questionKeyHeld) return;
+    questionKeyHeld = false;
+    syncQuestionLookupGuard();
+  }
+
+  function setQuestionLookupMode(next) {
+    const value = !!next;
+    if (value && (!enabled || pageOpen)) return false;
+    if (questionLookupPinned === value) {
+      syncQuestionLookupGuard();
+      return value;
+    }
+    questionLookupPinned = value;
+    if (value) {
+      questionKeyHeld = false;
+      ensureHost();
+    }
+    syncQuestionLookupGuard();
+    notifyQuestionLookupChange();
+    return value;
+  }
+
+  function toggleQuestionLookupMode() {
+    return setQuestionLookupMode(!questionLookupPinned);
+  }
+
+  function isQuestionLookupMode() {
+    return questionLookupPinned;
   }
 
   function setTipStatus(text) {
@@ -1483,6 +1565,7 @@
 
   function onSelectionGestureEnd(event) {
     if (!enabled || pageOpen) return;
+    if (event && event.key === 'Alt') return;
     const path = event.composedPath ? event.composedPath() : [];
     if (host && path.indexOf(host) >= 0) return;
     if (Date.now() < holdSelectionUntil) return;
@@ -1500,7 +1583,14 @@
     }
     if (pageHost && path.indexOf(pageHost) >= 0) return;
     holdSelectionUntil = 0;
-    if (event.pointerType !== 'mouse' || event.button === 0) pointerDownForSelection = true;
+    const selectionPress = event.pointerType !== 'mouse' || event.button === 0;
+    if (selectionPress) {
+      pointerDownForSelection = true;
+      if (questionLookupPinned || questionKeyHeld) {
+        questionLookupSelecting = true;
+        syncQuestionLookupGuard();
+      }
+    }
     clearSelectionTimer();
     if ((tipEl && !tipEl.hidden) || (chipEl && !chipEl.hidden)) hideTip();
   }
@@ -1508,6 +1598,10 @@
   function onPointerUp(event) {
     if (event.pointerType === 'touch') return;
     pointerDownForSelection = false;
+    if (questionLookupSelecting) {
+      questionLookupSelecting = false;
+      syncQuestionLookupGuard();
+    }
     onSelectionGestureEnd(event);
   }
 
@@ -1723,13 +1817,18 @@
     if (typeof nextCss === 'string') configure(nextCss);
     enabled = true;
     attachListeners();
+    attachKeyHandler();
     syncTouchGuard();
     syncQuestionLookupGuard();
   }
 
   function disable() {
+    const wasPinned = questionLookupPinned;
     enabled = false;
     pointerDownForSelection = false;
+    questionLookupPinned = false;
+    questionKeyHeld = false;
+    questionLookupSelecting = false;
     holdSelectionUntil = 0;
     clearSelectionTimer();
     cancelTouchSelection();
@@ -1737,6 +1836,7 @@
     hideTip();
     syncTouchGuard();
     syncQuestionLookupGuard();
+    if (wasPinned) notifyQuestionLookupChange();
   }
 
   function wordbookPageUrl() {
@@ -2056,8 +2156,13 @@
 
   function mountWordbookPage() {
     if (!isWordbookRoute()) return;
+    const wasPinned = questionLookupPinned;
     pageOpen = true;
+    questionLookupPinned = false;
+    questionKeyHeld = false;
+    questionLookupSelecting = false;
     syncQuestionLookupGuard();
+    if (wasPinned) notifyQuestionLookupChange();
     hideUnderlyingPage();
     ensurePageHost();
     reloadWordbook();
@@ -2070,6 +2175,9 @@
     configure,
     enable,
     disable,
+    isQuestionLookupMode,
+    setQuestionLookupMode,
+    toggleQuestionLookupMode,
     openWordbook,
     mountWordbookPage,
     isWordbookRoute,

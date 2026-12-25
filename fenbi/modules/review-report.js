@@ -23,7 +23,7 @@
     avgTime: '平均用时', maxTime: '最长用时', avgSiteAccuracy: '平均全站正确率', accuracy: '正确率',
   };
   const LIST_SORT_LABELS = {
-    number: '题号', siteAccuracy: '全站正确率', timeSec: '我的用时', moduleTimeRank: '模块内用时排名',
+    number: '题号', siteAccuracy: '全站正确率', timeSec: '我的用时', moduleTimeRank: '模块内用时排名（1 = 最慢）',
     timeVsModuleAvg: '相对全站平均用时', timeShare: '用时占全卷', moduleAccuracy: '我的模块正确率',
   };
   const FIELD_HINTS = {
@@ -882,11 +882,13 @@
       const isSummary = draft.kind === 'summary';
       const sortFields = isSummary ? core.SUMMARY_METRICS : core.LIST_SORT_FIELDS;
       const labelFor = (field) => (isSummary ? (SUMMARY_LABELS[field] || field) : (LIST_SORT_LABELS[field] || field));
-      const sortField = make('select', { class: 'fr-select', 'data-editor': 'sortField', value: draft.sort && draft.sort.field },
+      const sortField = make('select', { class: 'fr-select', 'data-editor': 'sortField', 'data-editor-change': 'sort-field', value: draft.sort && draft.sort.field },
         ...sortFields.map((field) => make('option', { value: field, text: labelFor(field) })),
       );
       const sortDir = make('select', { class: 'fr-select', 'data-editor': 'sortDir', value: draft.sort && draft.sort.direction === 'asc' ? 'asc' : 'desc' },
-        make('option', { value: 'desc', text: '从高到低 / 从多到少' }), make('option', { value: 'asc', text: '从低到高 / 从少到多' }),
+        ...(draft.kind === 'list' && sortField.value === 'moduleTimeRank'
+          ? [make('option', { value: 'desc', text: '用时从多到少（排名靠前优先）' }), make('option', { value: 'asc', text: '用时从少到多（排名靠后优先）' })]
+          : [make('option', { value: 'desc', text: '从高到低 / 从多到少' }), make('option', { value: 'asc', text: '从低到高 / 从少到多' })]),
       );
       const limit = make('input', { class: 'fr-input', type: 'number', min: '1', max: '200', step: '1', 'data-editor': 'limit', value: draft.limit });
       form.appendChild(editorSection('排序与展示', isSummary
@@ -905,7 +907,7 @@
         make('label', { class: `fr-toggle-card${groupOn ? ' is-on' : ''}` }, perEnabled,
           make('span', { class: 'fr-toggle-copy' },
             make('strong', { text: '每个分组只取前几条' }),
-            make('span', { class: 'fr-field-hint', text: '开启后，先在各组内部排序并各取前几名，再把各组结果合在一起。例如“每个大模块最耗时的 1 道题”。' }),
+            make('span', { class: 'fr-field-hint', text: '开启后，先按上方排序依据在各组内部取前几名，再合并并按同一依据展示；合并后的总题数仍受“最多展示几题”限制。例如“每个大模块最耗时的 1 道题，最多展示 6 题”。' }),
           ),
         ),
       );
@@ -915,7 +917,7 @@
             make('option', { value: 'module', text: '大模块' }), make('option', { value: 'knowledge', text: '知识点' }), make('option', { value: 'result', text: '答题结果' }),
           ), '同一组里的题会放在一起比较。'),
           editorField('每组取前几名', make('input', { class: 'fr-input', type: 'number', min: '1', max: '20', step: '1', 'data-editor': 'perGroupTake', value: draft.perGroup.take || 1 }),
-            '允许 1–20。这里按上面选定的排序依据取前 N 条。'),
+            '允许 1–20。这里决定每个分组保底取几条；排序方向对“模块内用时排名”同样按用时多少理解，1 表示最慢。'),
         ));
       }
       form.appendChild(groupSection);
@@ -1425,6 +1427,11 @@
       render();
     } else if (type === 'per-group') {
       draft.perGroup = trigger.checked ? { by: 'module', take: 1 } : null;
+      render();
+    } else if (type === 'sort-field') {
+      draft.sort = draft.sort || {};
+      draft.sort.field = trigger.value || (draft.kind === 'summary' ? 'count' : 'number');
+      ensureDraftKindDefaults(draft);
       render();
     }
   }

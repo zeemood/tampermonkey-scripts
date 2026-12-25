@@ -272,47 +272,79 @@
       encodeURIComponent('/exercise/answercard/' + paperId);
   }
 
-  const BOARD_DEFS = [
-    { key: 'politics', label: '政治', words: ['政治理论', '政治常识', '时政'] },
-    { key: 'common', label: '常识', words: ['常识判断', '常识'] },
-    { key: 'verbal', label: '言语', words: ['言语理解与表达', '言语理解', '言语', '选词填空', '逻辑填空', '片段阅读', '语句表达'] },
-    { key: 'judgment', label: '判断', words: ['判断推理', '图形推理', '定义判断', '类比推理', '逻辑判断'] },
-    { key: 'quantity', label: '数量', words: ['数量关系', '数量', '数学运算', '数字推理'] },
-    { key: 'data', label: '资料', words: ['资料分析', '资料'] },
+  const MODULE_DEFS = [
+    { key: 'politics', label: '政治理论', words: ['政治理论', '政治常识', '时政', '政治'] },
+    { key: 'common', label: '常识判断', words: ['常识判断', '常识'] },
+    { key: 'verbal', label: '言语理解与表达', words: ['言语理解与表达', '言语理解', '言语', '选词填空', '逻辑填空', '片段阅读', '语句表达', '篇章阅读'] },
+    { key: 'judgment', label: '判断推理', words: ['判断推理', '图形推理', '定义判断', '类比推理', '逻辑判断'] },
+    { key: 'quantity', label: '数量关系', words: ['数量关系', '数量', '数学运算', '数字推理'] },
+    { key: 'data', label: '资料分析', words: ['资料分析', '资料'] },
   ];
 
-  function boardKeyOf(value) {
-    const raw = textOfHtml(value).replace(/\s+/g, '');
-    if (!raw) return '';
-    for (let i = 0; i < BOARD_DEFS.length; i++) {
-      const words = BOARD_DEFS[i].words;
-      for (let j = 0; j < words.length; j++) {
-        if (raw.indexOf(words[j]) >= 0) return BOARD_DEFS[i].key;
+  function moduleInfoOf(value) {
+    const display = textOfHtml(value).trim();
+    const raw = display.replace(/[\s\u00a0\u3000]+/g, '');
+    if (!raw) return null;
+    for (let i = 0; i < MODULE_DEFS.length; i++) {
+      const def = MODULE_DEFS[i];
+      for (let j = 0; j < def.words.length; j++) {
+        if (raw.indexOf(def.words[j]) >= 0) {
+          return { key: def.key, label: def.label, known: true };
+        }
       }
     }
-    return '';
+    return { key: 'name:' + raw.toLowerCase(), label: display, known: false };
   }
 
-  function countBoards(items) {
-    const counts = { politics: 0, common: 0, verbal: 0, judgment: 0, quantity: 0, data: 0 };
-    let active = '';
+  function countModules(items) {
+    const modules = new Map();
+    let active = null;
+    const add = (info) => {
+      if (!info) return;
+      let entry = modules.get(info.key);
+      if (!entry) {
+        entry = { key: info.key, label: info.label, count: 0 };
+        modules.set(info.key, entry);
+      }
+      entry.count++;
+    };
     (Array.isArray(items) ? items : []).forEach((item) => {
       if (!item) return;
       if (item.kind === 'chapter') {
-        active = boardKeyOf(item.hint) || boardKeyOf(item.name);
+        const byName = moduleInfoOf(item.name);
+        const byHint = moduleInfoOf(item.hint);
+        if (byName && byName.known) active = byName;
+        else if (byHint && byHint.known) active = byHint;
+        else active = byName || byHint;
         return;
       }
       if (item.kind !== 'question') return;
-      const key = boardKeyOf(item.cat) || active;
-      if (key && Object.prototype.hasOwnProperty.call(counts, key)) counts[key]++;
+      const category = moduleInfoOf(item.cat);
+      if (category && category.known) add(category);
+      else if (active) add(active);
+      else if (category) add(category);
     });
-    return counts;
+    return Array.from(modules.values());
   }
 
-  function buildCover(opt, paper, isB5, qrUrl, boardCounts, totalQuestions) {
-    const bc = boardCounts || {};
+  function buildCover(opt, paper, isB5, qrUrl, moduleCounts, totalQuestions) {
+    const modules = (Array.isArray(moduleCounts) ? moduleCounts : []).filter((item) => item && item.label);
     const total = Math.max(0, Number(totalQuestions) || 0);
-    const countText = (key) => '____ / ' + (Number(bc[key]) || 0) + ' 题';
+    const countText = (item) => '____ / ' + (Number(item && item.count) || 0) + ' 题';
+    const moduleRows = [];
+    for (let i = 0; i < modules.length; i += 2) {
+      const left = modules[i];
+      const right = modules[i + 1];
+      if (right) {
+        moduleRows.push('<tr><td class="mm" colspan="2">' + escapeHtml(left.label) + '</td>' +
+          '<td class="fl" colspan="2">' + countText(left) + '</td>' +
+          '<td class="mm" colspan="2">' + escapeHtml(right.label) + '</td>' +
+          '<td class="fl" colspan="2">' + countText(right) + '</td></tr>');
+      } else {
+        moduleRows.push('<tr><td class="mm" colspan="4">' + escapeHtml(left.label) + '</td>' +
+          '<td class="fl" colspan="4">' + countText(left) + '</td></tr>');
+      }
+    }
     const recordTable = opt.coverRec ? `
   <div class="fp-cover-rec">
    <table>
@@ -320,9 +352,7 @@
     <tr class="r-tt"><td colspan="8">行测答题记录表</td></tr>
     <tr><td class="lb" colspan="2">日期：</td><td class="fl" colspan="2">____ / ____</td><td class="lb" colspan="2">整套用时：</td><td class="fl" colspan="2">____ min</td></tr>
     <tr><td class="lb" colspan="4">分数：</td><td class="fl" colspan="4">____ / ${total} 题</td></tr>
-    <tr><td class="mm" colspan="2">政治</td><td class="fl" colspan="2">${countText('politics')}</td><td class="mm" colspan="2">常识</td><td class="fl" colspan="2">${countText('common')}</td></tr>
-    <tr><td class="mm" colspan="2">言语</td><td class="fl" colspan="2">${countText('verbal')}</td><td class="mm" colspan="2">判断</td><td class="fl" colspan="2">${countText('judgment')}</td></tr>
-    <tr><td class="mm" colspan="2">数量</td><td class="fl" colspan="2">${countText('quantity')}</td><td class="mm" colspan="2">资料</td><td class="fl" colspan="2">${countText('data')}</td></tr>
+    ${moduleRows.join('\n    ')}
    </table>
   </div>` : '';
     const coverQr = opt.qrOnCover && qrUrl
@@ -2128,7 +2158,7 @@ ${recordTable}
     let body = '';
     if (opt.cover) {
       const totalQuestions = list.filter((item) => item && item.kind === 'question').length;
-      body += buildCover(opt, paper, isB5, qrUrl, countBoards(list), totalQuestions);
+      body += buildCover(opt, paper, isB5, qrUrl, countModules(list), totalQuestions);
       if (opt.bufferPage) body += '<div class="fp-blank">&nbsp;</div>';
     }
     body += renderBody(list, opt);
@@ -2146,5 +2176,7 @@ ${recordTable}
   globalThis.__FoxBiliAssistantModules.printRender = {
     buildDocument,
     isJudgmentOptions,
+    countModules,
+    buildCover,
   };
 })();

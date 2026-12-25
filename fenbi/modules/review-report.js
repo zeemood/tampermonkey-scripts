@@ -1,3 +1,7 @@
+/*!
+ * FoxBili 助手功能模块
+ * @author zeemood
+ */
 (function (root, factory) {
   'use strict';
   let core = root.__FoxBiliAssistantModules && root.__FoxBiliAssistantModules.reviewCore;

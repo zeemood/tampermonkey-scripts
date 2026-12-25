@@ -1,3 +1,7 @@
+/*!
+ * FoxBili 助手样式
+ * @author zeemood
+ */
 /* FoxBili 复盘报告：所有界面都挂在独立的 Shadow DOM 中，不影响粉笔站点样式。 */
 .fr-root, .fr-root * { box-sizing: border-box; }
 .fr-root {

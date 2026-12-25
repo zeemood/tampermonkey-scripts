@@ -1,3 +1,7 @@
+/*!
+ * FoxBili 助手功能模块
+ * @author zeemood
+ */
 (function () {
   'use strict';
 

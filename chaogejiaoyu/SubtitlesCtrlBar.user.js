@@ -3,7 +3,7 @@
 // @namespace    http://tampermonkey.net/
 // @version      2026-11-30.3
 // @description  超格教育网页播放器字幕大小调整 + 底部居中半透明底色 + 倍速下拉控制（挂在原父容器下，兼容双窗口）
-// @author       You
+// @author       zeemood
 // @match        https://chaogejiaoyu.com/course/room/*
 // @icon         https://www.chaogejiaoyu.com/favicon.ico
 // @grant        none

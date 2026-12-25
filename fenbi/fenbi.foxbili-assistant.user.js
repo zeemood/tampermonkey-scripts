@@ -2,7 +2,7 @@
 // @name         FoxBili助手
 // @namespace    local.foxbili.assistant
 // @author       zeemood
-// @version      2.0.0-dev.3
+// @version      2.0.0-dev.4
 // @description  FoxBili助手：悬浮按钮、题目纯文本/图片复制与 AI 侧栏联动、六面体展开图 3D 折叠、隐藏解析视频、专注模式、划词查词（触屏选中后点按查词）、生词本、题目收藏、精简试卷打印、复盘报告、会员模考报告入口
 // @updateURL    https://v4.gh-proxy.org/https://github.com/zeemood/tampermonkey-scripts/blob/develop/fenbi/fenbi.foxbili-assistant.user.js?v=2.0.0-dev.3
 // @downloadURL  https://v4.gh-proxy.org/https://github.com/zeemood/tampermonkey-scripts/blob/develop/fenbi/fenbi.foxbili-assistant.user.js?v=2.0.0-dev.3
@@ -39,7 +39,7 @@
 // @resource     foxbiliAssistantCss https://v4.gh-proxy.org/https://raw.githubusercontent.com/zeemood/tampermonkey-scripts/develop/fenbi/styles/foxbili-assistant.css?v=2.0.0-dev.3
 // @resource     foxbiliTiCopierCss https://v4.gh-proxy.org/https://raw.githubusercontent.com/zeemood/tampermonkey-scripts/develop/fenbi/styles/ti-copier.css?v=2.0.0-dev.3
 // @resource     foxbiliWebdavCss https://v4.gh-proxy.org/https://raw.githubusercontent.com/zeemood/tampermonkey-scripts/develop/fenbi/styles/webdav.css?v=2.0.0-dev.3
-// @resource     foxbiliHoverDictCss https://v4.gh-proxy.org/https://raw.githubusercontent.com/zeemood/tampermonkey-scripts/develop/fenbi/styles/hover-dict.css?v=2.0.0-dev.3
+// @resource     foxbiliHoverDictCss https://v4.gh-proxy.org/https://raw.githubusercontent.com/zeemood/tampermonkey-scripts/develop/fenbi/styles/hover-dict.css?v=2.0.0-dev.4
 // @resource     foxbiliPrintLayoutCss https://v4.gh-proxy.org/https://raw.githubusercontent.com/zeemood/tampermonkey-scripts/develop/fenbi/styles/print-layout.css?v=2.0.0-dev.3
 // @resource     foxbiliPrintDocumentCss https://v4.gh-proxy.org/https://raw.githubusercontent.com/zeemood/tampermonkey-scripts/develop/fenbi/styles/print-document.css?v=2.0.0-dev.3
 // @resource     foxbiliQuestionSelectorCss https://v4.gh-proxy.org/https://raw.githubusercontent.com/zeemood/tampermonkey-scripts/develop/fenbi/styles/question-selector.css?v=2.0.0-dev.3
@@ -89,6 +89,7 @@
   const WEBDAV_CSS_RESOURCE_NAME = 'foxbiliWebdavCss';
   const HOVER_DICT_CSS_RESOURCE_NAME = 'foxbiliHoverDictCss';
   const HOVER_DICT_SETTING_KEY = 'fa.feature.hover-dict';
+  const QUESTION_LOOKUP_EVENT = 'foxbili:question-lookup-change';
   const PRINT_LAYOUT_CSS_RESOURCE_NAME = 'foxbiliPrintLayoutCss';
   const PRINT_DOCUMENT_CSS_RESOURCE_NAME = 'foxbiliPrintDocumentCss';
   const QUESTION_SELECTOR_CSS_RESOURCE_NAME = 'foxbiliQuestionSelectorCss';
@@ -273,6 +274,23 @@
     }
   }
 
+  function syncQuestionLookupSwitch(switchEl, dictEnabled) {
+    if (!switchEl) return;
+    const module = moduleApi('hoverDict');
+    const available = !!(dictEnabled && module &&
+      typeof module.setQuestionLookupMode === 'function' &&
+      typeof module.isQuestionLookupMode === 'function');
+    const active = !!(available && module.isQuestionLookupMode());
+    switchEl.disabled = !available;
+    switchEl.setAttribute('aria-disabled', String(!available));
+    switchEl.setAttribute('aria-checked', String(active));
+    const row = switchEl.closest('.fa-feature-row');
+    if (row) {
+      row.classList.toggle('is-disabled', !available);
+      row.setAttribute('aria-disabled', String(!available));
+    }
+  }
+
   function configureWebdav() {
     const module = moduleApi('webdav');
     if (!module || typeof module.configure !== 'function') return;
@@ -293,6 +311,7 @@
   let suppressClickTimer = 0;
   let snapTimer = 0;
   let memberReportUnsubscribe = null;
+  let questionLookupListener = null;
   let menuAvailabilityTimer = 0;
   let updateLayer = null;
   let updateReturnFocus = null;
@@ -862,6 +881,10 @@
             <span class="fa-feature-name">划词查词</span>
             <button class="fa-switch" type="button" role="switch" data-feature="hover-dict" aria-label="划词查词" aria-checked="${dictEnabled}" data-title="划词查词"><span class="fa-switch-thumb" aria-hidden="true"></span></button>
           </div>
+          <div class="fa-feature-row is-disabled" aria-disabled="true">
+            <span class="fa-feature-name">题目自由划词</span>
+            <button class="fa-switch" type="button" role="switch" data-feature="question-lookup" aria-label="题目自由划词" aria-checked="false" aria-disabled="true" disabled data-title="题目自由划词：开启后拖动选择题目文字；按住 Alt 可临时划词"><span class="fa-switch-thumb" aria-hidden="true"></span></button>
+          </div>
           <div class="fa-feature-row">
             <span class="fa-feature-name">隐藏解析视频</span>
             <button class="fa-switch" type="button" role="switch" data-feature="solution-video-hider" aria-label="隐藏解析视频" aria-checked="${videoHiderEnabled}" data-title="隐藏解析视频"><span class="fa-switch-thumb" aria-hidden="true"></span></button>
@@ -914,15 +937,25 @@
     panel.querySelectorAll('.fa-switch').forEach((switchEl) => {
       switchEl.addEventListener('click', () => {
         if (switchEl.disabled) return;
+        const feature = switchEl.getAttribute('data-feature');
+        if (feature === 'question-lookup') {
+          const module = moduleApi('hoverDict');
+          if (!module || typeof module.setQuestionLookupMode !== 'function') return;
+          const enabled = typeof module.isQuestionLookupMode === 'function' && module.isQuestionLookupMode();
+          module.setQuestionLookupMode(!enabled);
+          syncQuestionLookupSwitch(switchEl, true);
+          return;
+        }
         const next = switchEl.getAttribute('aria-checked') !== 'true';
         switchEl.setAttribute('aria-checked', String(next));
-        if (switchEl.getAttribute('data-feature') === 'ti-copier') {
+        if (feature === 'ti-copier') {
           saveTiCopierEnabled(next);
           syncTiCopier(next);
-        } else if (switchEl.getAttribute('data-feature') === 'hover-dict') {
+        } else if (feature === 'hover-dict') {
           saveHoverDictEnabled(next);
           syncHoverDict(next);
-        } else if (switchEl.getAttribute('data-feature') === 'solution-video-hider') {
+          syncQuestionLookupSwitch(panel.querySelector('.fa-switch[data-feature="question-lookup"]'), next);
+        } else if (feature === 'solution-video-hider') {
           saveSolutionVideoHiderEnabled(next);
           syncSolutionVideoHider(next);
         }
@@ -973,6 +1006,17 @@
     });
 
     root.appendChild(panel);
+    syncQuestionLookupSwitch(
+      panel.querySelector('.fa-switch[data-feature="question-lookup"]'),
+      dictEnabled
+    );
+    questionLookupListener = (event) => {
+      if (!panel) return;
+      const switchEl = panel.querySelector('.fa-switch[data-feature="question-lookup"]');
+      if (!switchEl) return;
+      syncQuestionLookupSwitch(switchEl, isHoverDictEnabled());
+    };
+    document.addEventListener(QUESTION_LOOKUP_EVENT, questionLookupListener);
     if (availableUpdateVersion) setAvailableUpdate(availableUpdateVersion);
     startMenuAvailabilityWatch();
     const scoreTools = moduleApi('examScoreTools');
@@ -993,6 +1037,10 @@
     if (memberReportUnsubscribe) {
       memberReportUnsubscribe();
       memberReportUnsubscribe = null;
+    }
+    if (questionLookupListener) {
+      document.removeEventListener(QUESTION_LOOKUP_EVENT, questionLookupListener);
+      questionLookupListener = null;
     }
     stopMenuAvailabilityWatch();
     const oldPanel = panel;

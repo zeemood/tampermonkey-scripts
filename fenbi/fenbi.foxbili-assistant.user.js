@@ -2,7 +2,7 @@
 // @name         FoxBili助手
 // @namespace    local.foxbili.assistant
 // @author       zeemood
-// @version      1.0.1
+// @version      1.0.2
 // @description  FoxBili助手：悬浮按钮、题目纯文本/图片复制与 AI 侧栏联动、六面体展开图 3D 折叠、划词查词、生词本、WebDAV 同步、隐藏解析视频、使用须知与检查更新
 // @updateURL    https://v4.gh-proxy.org/https://github.com/zeemood/tampermonkey-scripts/blob/master/fenbi/fenbi.foxbili-assistant.user.js
 // @downloadURL  https://v4.gh-proxy.org/https://github.com/zeemood/tampermonkey-scripts/blob/master/fenbi/fenbi.foxbili-assistant.user.js
@@ -26,14 +26,14 @@
 // @connect      search.people.cn
 // @connect      dav.jianguoyun.com
 // @connect      *
-// @resource     foxbiliAssistantCss https://v4.gh-proxy.org/https://raw.githubusercontent.com/zeemood/tampermonkey-scripts/master/fenbi/styles/foxbili-assistant.css?v=1.0.1
-// @resource     foxbiliTiCopierCss https://v4.gh-proxy.org/https://raw.githubusercontent.com/zeemood/tampermonkey-scripts/master/fenbi/styles/ti-copier.css?v=1.0.1
-// @resource     foxbiliWebdavCss https://v4.gh-proxy.org/https://raw.githubusercontent.com/zeemood/tampermonkey-scripts/master/fenbi/styles/webdav.css?v=1.0.1
-// @resource     foxbiliHoverDictCss https://v4.gh-proxy.org/https://raw.githubusercontent.com/zeemood/tampermonkey-scripts/master/fenbi/styles/hover-dict.css?v=1.0.1
-// @resource     foxbiliWechatRewardQr https://v4.gh-proxy.org/https://raw.githubusercontent.com/zeemood/tampermonkey-scripts/master/fenbi/assets/wechat-donate.png?v=1.0.1
-// @resource     foxbiliCubeHtml https://v4.gh-proxy.org/https://raw.githubusercontent.com/zeemood/tampermonkey-scripts/master/fenbi/cube.html?v=1.0.1
-// @resource     foxbiliCubeCss https://v4.gh-proxy.org/https://raw.githubusercontent.com/zeemood/tampermonkey-scripts/master/fenbi/cube/cube.css?v=1.0.1
-// @resource     foxbiliCubeJs https://v4.gh-proxy.org/https://raw.githubusercontent.com/zeemood/tampermonkey-scripts/master/fenbi/cube/cube.js?v=1.0.1
+// @resource     foxbiliAssistantCss https://v4.gh-proxy.org/https://raw.githubusercontent.com/zeemood/tampermonkey-scripts/master/fenbi/styles/foxbili-assistant.css?v=1.0.2
+// @resource     foxbiliTiCopierCss https://v4.gh-proxy.org/https://raw.githubusercontent.com/zeemood/tampermonkey-scripts/master/fenbi/styles/ti-copier.css?v=1.0.2
+// @resource     foxbiliWebdavCss https://v4.gh-proxy.org/https://raw.githubusercontent.com/zeemood/tampermonkey-scripts/master/fenbi/styles/webdav.css?v=1.0.2
+// @resource     foxbiliHoverDictCss https://v4.gh-proxy.org/https://raw.githubusercontent.com/zeemood/tampermonkey-scripts/master/fenbi/styles/hover-dict.css?v=1.0.2
+// @resource     foxbiliWechatRewardQr https://v4.gh-proxy.org/https://raw.githubusercontent.com/zeemood/tampermonkey-scripts/master/fenbi/assets/wechat-donate.png?v=1.0.2
+// @resource     foxbiliCubeHtml https://v4.gh-proxy.org/https://raw.githubusercontent.com/zeemood/tampermonkey-scripts/master/fenbi/cube.html?v=1.0.2
+// @resource     foxbiliCubeCss https://v4.gh-proxy.org/https://raw.githubusercontent.com/zeemood/tampermonkey-scripts/master/fenbi/cube/cube.css?v=1.0.2
+// @resource     foxbiliCubeJs https://v4.gh-proxy.org/https://raw.githubusercontent.com/zeemood/tampermonkey-scripts/master/fenbi/cube/cube.js?v=1.0.2
 // @license      AGPL-3.0-only
 // @noframes
 // ==/UserScript==
@@ -48,7 +48,7 @@
         return String(GM_info.script.version);
       }
     } catch (err) { /* 使用内置版本号兜底 */ }
-    return '1.0.1';
+    return '1.0.2';
   })();
   // jsDelivr 的 @main 可能长时间返回旧缓存；版本检查、更新页和主样式统一走已验证可达的 gh-proxy。
   const UPDATE_SCRIPT_URL = 'https://v4.gh-proxy.org/https://github.com/zeemood/tampermonkey-scripts/blob/master/fenbi/fenbi.foxbili-assistant.user.js';
@@ -764,7 +764,7 @@
             <li><strong>仅供学习研究</strong>：第三方开源辅助脚本，与粉笔官方无隶属、合作或授权关系。</li>
             <li><strong>使用风险自担</strong>：脚本可能失效或与平台规则冲突，账号限制、数据丢失、成绩异常等损失由使用者自行承担。脚本按“现状”提供，不保证可用性或结果，不同意请卸载。</li>
             <li><strong>请勿滥用</strong>：不得批量抓取、刷量、绕过付费或权限、干扰平台或侵犯版权，请遵守法律法规及平台规则。</li>
-            <li><strong>开源协议</strong>：AGPL-3.0-only；本脚本按“现状”提供，不附带任何明示或暗示的担保。分发修改版或通过网络向用户提供修改版服务时，须保留版权与许可声明、标明修改，并以首选修改形式提供完整的对应源码。详见<a class="fa-notice-link" href="https://github.com/zeemood/tampermonkey-scripts" target="_blank" rel="noopener noreferrer">GitHub 仓库</a>。</li>
+            <li><strong>开源协议</strong>：AGPL-3.0-only；本脚本按“现状”提供，不附带任何明示或暗示的担保。分发修改版或通过网络向用户提供修改版服务时，须保留版权与许可声明、标明修改，并以首选修改形式提供完整的对应源码。</li>
             <li><strong>鸣谢</strong>：开发过程中参考了以下开源工作——试卷打印作者火焰百合；专注模式参考 PaperPage 的设计，原作者 VVCY。感谢以上作者的开源分享，与原作者及平台均无隶属、合作或授权关系。</li>
           </ul>
         </div>

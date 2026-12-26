@@ -19,7 +19,7 @@
 - 本仓库的代码按“现状”提供，不附带任何明示或暗示的担保；使用风险由使用者自行承担。
 - 分发本仓库代码或修改版时，须保留版权与许可声明、标明修改，并附上完整的对应源码。
 - 通过网络向用户提供修改版的功能时，也须以同等方式提供完整的对应源码。
-- 完整源码见 [GitHub 仓库](https://github.com/zeemood/tampermonkey-scripts)。第三方组件（如 [SnapDOM](fenbi/vendor/snapdom.LICENSE.txt)）遵循各自许可证。
+- 第三方组件（如 [SnapDOM](fenbi/vendor/snapdom.LICENSE.txt)）遵循各自许可证。
 
 ## 鸣谢
 

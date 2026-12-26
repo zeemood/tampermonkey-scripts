@@ -362,6 +362,42 @@ function meanOf(arr) {
 }
 
 /**
+ * 从候选线里挑出若干条“间距大致相等”的组合，作为可能的格线。
+ * 面内的装饰线（例如灰色条纹的黑色分界线）也会进入候选；它们可能和
+ * 真实边框一样长，不能只靠长度阈值排除。因此这里枚举 3–7 条候选线的
+ * 等距子集，再交给覆盖率检查与展开图匹配去筛选。
+ * 对候选特别多的噪声图限制搜索量，避免识别卡顿。
+ */
+function collectUniformLineSubsets(lines, minCount = 3, maxCount = 7, maxSubsets = 150) {
+  const result = [];
+  const picked = [];
+  let nodes = 0;
+  const maxNodes = 20000;
+  const visit = (from) => {
+    if (nodes >= maxNodes) return;
+    nodes++;
+    if (picked.length >= minCount) {
+      result.push(picked.slice());
+      if (result.length >= maxSubsets) return;
+    }
+    if (picked.length >= maxCount) return;
+    for (let i = from; i < lines.length; i++) {
+      picked.push(i);
+      if (picked.length >= 3) {
+        const gaps = [];
+        for (let j = 1; j < picked.length; j++) gaps.push(lines[picked[j]].pos - lines[picked[j - 1]].pos);
+        if (!gapsUniform(gaps)) { picked.pop(); continue; }
+      }
+      visit(i + 1);
+      picked.pop();
+      if (nodes >= maxNodes || result.length >= maxSubsets) return;
+    }
+  };
+  visit(0);
+  return result;
+}
+
+/**
  * 在给定最小线长下尝试检测格线并完成展开图匹配。
  * 不匹配返回 null，由调用方换一个阈值重试。
  */
@@ -387,24 +423,12 @@ function detectAtMinRun(ink, W, H, minRun) {
     }
   }
 
-  const hLines = clusterLineCandidates(rowScore, H);
-  const vLines = clusterLineCandidates(colScore, W);
-  if (hLines.length < 3 || hLines.length > 7) return null;
-  if (vLines.length < 3 || vLines.length > 7) return null;
-
-  const rowGaps = [], colGaps = [];
-  for (let i = 1; i < hLines.length; i++) rowGaps.push(hLines[i].pos - hLines[i - 1].pos);
-  for (let i = 1; i < vLines.length; i++) colGaps.push(vLines[i].pos - vLines[i - 1].pos);
-  if (!gapsUniform(rowGaps) || !gapsUniform(colGaps)) return null;
-  const cellH = meanOf(rowGaps), cellW = meanOf(colGaps);
-  if (cellH < 4 || cellW < 4) return null;
-  const aspect = cellW / cellH;
-  if (aspect < 0.55 || aspect > 1.8) return null;
-  if (Math.max(...hLines.map((l) => l.thickness)) > cellH * 0.4) return null;
-  if (Math.max(...vLines.map((l) => l.thickness)) > cellW * 0.4) return null;
-
-  const rows = hLines.length - 1, cols = vLines.length - 1;
-  if (rows * cols < 6) return null;
+  const hCandidates = clusterLineCandidates(rowScore, H);
+  const vCandidates = clusterLineCandidates(colScore, W);
+  if (hCandidates.length < 3 || vCandidates.length < 3) return null;
+  const hSets = collectUniformLineSubsets(hCandidates);
+  const vSets = collectUniformLineSubsets(vCandidates);
+  if (!hSets.length || !vSets.length) return null;
 
   // 沿一段线段检查暗像素覆盖率；两端各留 15% 避开角点。
   const coverHorizontal = (xa, xb, line) => {
@@ -438,45 +462,92 @@ function detectAtMinRun(ink, W, H, minRun) {
     return total ? hit / total : 0;
   };
 
-  const raw = [];
-  for (let r = 0; r < rows; r++) {
-    for (let c = 0; c < cols; c++) {
-      const xL = vLines[c].pos, xR = vLines[c + 1].pos;
-      const yT = hLines[r].pos, yB = hLines[r + 1].pos;
-      const top = coverHorizontal(xL, xR, hLines[r]);
-      const bottom = coverHorizontal(xL, xR, hLines[r + 1]);
-      const left = coverVertical(yT, yB, vLines[c]);
-      const right = coverVertical(yT, yB, vLines[c + 1]);
-      if (top >= COVERAGE_MIN && bottom >= COVERAGE_MIN && left >= COVERAGE_MIN && right >= COVERAGE_MIN) {
-        raw.push([c, r]);
+  const tryGrid = (hSet, vSet) => {
+    const hLines = hSet.map((i) => hCandidates[i]);
+    const vLines = vSet.map((i) => vCandidates[i]);
+
+    const rowGaps = [], colGaps = [];
+    for (let i = 1; i < hLines.length; i++) rowGaps.push(hLines[i].pos - hLines[i - 1].pos);
+    for (let i = 1; i < vLines.length; i++) colGaps.push(vLines[i].pos - vLines[i - 1].pos);
+    if (!gapsUniform(rowGaps) || !gapsUniform(colGaps)) return null;
+    const cellH = meanOf(rowGaps), cellW = meanOf(colGaps);
+    if (cellH < 4 || cellW < 4) return null;
+    const aspect = cellW / cellH;
+    if (aspect < 0.55 || aspect > 1.8) return null;
+    if (Math.max(...hLines.map((l) => l.thickness)) > cellH * 0.4) return null;
+    if (Math.max(...vLines.map((l) => l.thickness)) > cellW * 0.4) return null;
+
+    const rows = hLines.length - 1, cols = vLines.length - 1;
+    if (rows * cols < 6) return null;
+
+    const raw = [];
+    let sideSum = 0, sideCount = 0, minSide = 1;
+    for (let r = 0; r < rows; r++) {
+      for (let c = 0; c < cols; c++) {
+        const xL = vLines[c].pos, xR = vLines[c + 1].pos;
+        const yT = hLines[r].pos, yB = hLines[r + 1].pos;
+        const top = coverHorizontal(xL, xR, hLines[r]);
+        const bottom = coverHorizontal(xL, xR, hLines[r + 1]);
+        const left = coverVertical(yT, yB, vLines[c]);
+        const right = coverVertical(yT, yB, vLines[c + 1]);
+        if (top >= COVERAGE_MIN && bottom >= COVERAGE_MIN && left >= COVERAGE_MIN && right >= COVERAGE_MIN) {
+          raw.push([c, r]);
+          sideSum += top + bottom + left + right;
+          sideCount += 4;
+          minSide = Math.min(minSide, top, bottom, left, right);
+        }
       }
     }
-  }
-  if (raw.length !== 6) return null;
+    if (raw.length !== 6) return null;
 
-  const norm = normalizeCells(raw);
-  let typeIndex = -1, rotationSteps = 0;
-  for (let k = 0; k < 4; k++) {
-    const rotated = rotateCellsCW(norm, k);
-    const idx = NET_KEY_TO_INDEX.get(cellsKey(rotated));
-    if (idx !== undefined) { typeIndex = idx; rotationSteps = k; break; }
-  }
-  if (typeIndex < 0) return null;
+    const norm = normalizeCells(raw);
+    let typeIndex = -1, rotationSteps = 0;
+    for (let k = 0; k < 4; k++) {
+      const rotated = rotateCellsCW(norm, k);
+      const idx = NET_KEY_TO_INDEX.get(cellsKey(rotated));
+      if (idx !== undefined) { typeIndex = idx; rotationSteps = k; break; }
+    }
+    if (typeIndex < 0) return null;
 
-  return {
-    ok: true,
-    typeIndex,
-    rotationSteps,
-    rect: {
-      x: vLines[0].pos,
-      y: hLines[0].pos,
-      w: vLines[vLines.length - 1].pos - vLines[0].pos,
-      h: hLines[hLines.length - 1].pos - hLines[0].pos
-    },
-    cells: norm,
-    cols,
-    rows
+    const rect = {
+        x: vLines[0].pos,
+        y: hLines[0].pos,
+        w: vLines[vLines.length - 1].pos - vLines[0].pos,
+        h: hLines[hLines.length - 1].pos - hLines[0].pos
+    };
+    return {
+      result: {
+        ok: true,
+        typeIndex,
+        rotationSteps,
+        rect,
+        cells: norm,
+        cols,
+        rows
+      },
+      // 真格线应是完整格子的边框：四条边都被墨线完整覆盖的程度越高越可信。
+      // 面内的装饰线也可能拼出“像展开图”的假格点（覆盖率略低），用该分数择优。
+      quality: sideCount ? sideSum / sideCount : 0,
+      minSide,
+      area: rect.w * rect.h
+    };
   };
+
+  let best = null;
+  for (const hSet of hSets) {
+    for (const vSet of vSets) {
+      const candidate = tryGrid(hSet, vSet);
+      if (!candidate) continue;
+      const better = !best
+        || candidate.quality > best.quality + 1e-9
+        || (Math.abs(candidate.quality - best.quality) <= 1e-9 && (
+          candidate.minSide > best.minSide + 1e-9
+          || (Math.abs(candidate.minSide - best.minSide) <= 1e-9 && candidate.area > best.area)
+        ));
+      if (better) best = candidate;
+    }
+  }
+  return best ? best.result : null;
 }
 
 /**

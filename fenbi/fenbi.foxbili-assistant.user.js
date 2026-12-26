@@ -2,10 +2,10 @@
 // @name         FoxBili助手
 // @namespace    local.foxbili.assistant
 // @author       zeemood
-// @version      2.0.0-dev.11
+// @version      2.0.0-dev.12
 // @description  FoxBili助手：悬浮按钮、题目纯文本/图片复制与 AI 侧栏联动、六面体展开图 3D 折叠、隐藏解析视频、专注模式、划词查词（触屏选中后点按查词）、生词本、题目收藏、精简试卷打印、复盘报告、会员模考报告入口
-// @updateURL    https://v4.gh-proxy.org/https://github.com/zeemood/tampermonkey-scripts/blob/develop/fenbi/fenbi.foxbili-assistant.user.js?v=2.0.0-dev.11
-// @downloadURL  https://v4.gh-proxy.org/https://github.com/zeemood/tampermonkey-scripts/blob/develop/fenbi/fenbi.foxbili-assistant.user.js?v=2.0.0-dev.11
+// @updateURL    https://v4.gh-proxy.org/https://github.com/zeemood/tampermonkey-scripts/blob/develop/fenbi/fenbi.foxbili-assistant.user.js?v=2.0.0-dev.12
+// @downloadURL  https://v4.gh-proxy.org/https://github.com/zeemood/tampermonkey-scripts/blob/develop/fenbi/fenbi.foxbili-assistant.user.js?v=2.0.0-dev.12
 // @match        https://spa.fenbi.com/*
 // @match        https://www.fenbi.com/spa/tiku/*
 // @match        https://depot.fenbi.com/*
@@ -15,16 +15,16 @@
 // @require      https://v4.gh-proxy.org/https://raw.githubusercontent.com/zeemood/tampermonkey-scripts/develop/fenbi/modules/ti-copier.js
 // @require      https://v4.gh-proxy.org/https://raw.githubusercontent.com/zeemood/tampermonkey-scripts/develop/fenbi/modules/solution-video-hider.js
 // @require      https://v4.gh-proxy.org/https://raw.githubusercontent.com/zeemood/tampermonkey-scripts/develop/fenbi/modules/webdav.js
-// @require      https://v4.gh-proxy.org/https://raw.githubusercontent.com/zeemood/tampermonkey-scripts/develop/fenbi/modules/hover-dict.js?v=2.0.0-dev.11
+// @require      https://v4.gh-proxy.org/https://raw.githubusercontent.com/zeemood/tampermonkey-scripts/develop/fenbi/modules/hover-dict.js?v=2.0.0-dev.12
 // @require      https://v4.gh-proxy.org/https://raw.githubusercontent.com/zeemood/tampermonkey-scripts/develop/fenbi/modules/print-extract.js
 // @require      https://v4.gh-proxy.org/https://raw.githubusercontent.com/zeemood/tampermonkey-scripts/develop/fenbi/modules/question-selector.js
 // @require      https://v4.gh-proxy.org/https://raw.githubusercontent.com/zeemood/tampermonkey-scripts/develop/fenbi/modules/question-collector.js
-// @require      https://v4.gh-proxy.org/https://raw.githubusercontent.com/zeemood/tampermonkey-scripts/develop/fenbi/modules/print-render.js?v=2.0.0-dev.11
+// @require      https://v4.gh-proxy.org/https://raw.githubusercontent.com/zeemood/tampermonkey-scripts/develop/fenbi/modules/print-render.js?v=2.0.0-dev.12
 // @require      https://v4.gh-proxy.org/https://raw.githubusercontent.com/zeemood/tampermonkey-scripts/develop/fenbi/modules/print-layout.js
 // @require      https://v4.gh-proxy.org/https://raw.githubusercontent.com/zeemood/tampermonkey-scripts/develop/fenbi/modules/focus-practice.js
-// @require      https://v4.gh-proxy.org/https://raw.githubusercontent.com/zeemood/tampermonkey-scripts/develop/fenbi/modules/review-core.js?v=2.0.0-dev.11
+// @require      https://v4.gh-proxy.org/https://raw.githubusercontent.com/zeemood/tampermonkey-scripts/develop/fenbi/modules/review-core.js?v=2.0.0-dev.12
 // @require      https://v4.gh-proxy.org/https://raw.githubusercontent.com/zeemood/tampermonkey-scripts/develop/fenbi/modules/exam-score-tools.js
-// @require      https://v4.gh-proxy.org/https://raw.githubusercontent.com/zeemood/tampermonkey-scripts/develop/fenbi/modules/review-report.js?v=2.0.0-dev.11
+// @require      https://v4.gh-proxy.org/https://raw.githubusercontent.com/zeemood/tampermonkey-scripts/develop/fenbi/modules/review-report.js?v=2.0.0-dev.12
 // @grant        GM_getValue
 // @grant        GM_setValue
 // @grant        GM_deleteValue
@@ -36,19 +36,20 @@
 // @connect      search.people.cn
 // @connect      dav.jianguoyun.com
 // @connect      *
-// @resource     foxbiliAssistantCss https://v4.gh-proxy.org/https://raw.githubusercontent.com/zeemood/tampermonkey-scripts/develop/fenbi/styles/foxbili-assistant.css?v=2.0.0-dev.11
-// @resource     foxbiliTiCopierCss https://v4.gh-proxy.org/https://raw.githubusercontent.com/zeemood/tampermonkey-scripts/develop/fenbi/styles/ti-copier.css?v=2.0.0-dev.11
-// @resource     foxbiliWebdavCss https://v4.gh-proxy.org/https://raw.githubusercontent.com/zeemood/tampermonkey-scripts/develop/fenbi/styles/webdav.css?v=2.0.0-dev.11
-// @resource     foxbiliHoverDictCss https://v4.gh-proxy.org/https://raw.githubusercontent.com/zeemood/tampermonkey-scripts/develop/fenbi/styles/hover-dict.css?v=2.0.0-dev.11
-// @resource     foxbiliPrintLayoutCss https://v4.gh-proxy.org/https://raw.githubusercontent.com/zeemood/tampermonkey-scripts/develop/fenbi/styles/print-layout.css?v=2.0.0-dev.11
-// @resource     foxbiliPrintDocumentCss https://v4.gh-proxy.org/https://raw.githubusercontent.com/zeemood/tampermonkey-scripts/develop/fenbi/styles/print-document.css?v=2.0.0-dev.11
-// @resource     foxbiliQuestionSelectorCss https://v4.gh-proxy.org/https://raw.githubusercontent.com/zeemood/tampermonkey-scripts/develop/fenbi/styles/question-selector.css?v=2.0.0-dev.11
-// @resource     foxbiliFocusPracticeCss https://v4.gh-proxy.org/https://raw.githubusercontent.com/zeemood/tampermonkey-scripts/develop/fenbi/styles/focus-practice.css?v=2.0.0-dev.11
-// @resource     foxbiliReviewReportCss https://v4.gh-proxy.org/https://raw.githubusercontent.com/zeemood/tampermonkey-scripts/develop/fenbi/styles/review-report.css?v=2.0.0-dev.11
-// @resource     foxbiliCubeHtml https://v4.gh-proxy.org/https://raw.githubusercontent.com/zeemood/tampermonkey-scripts/develop/fenbi/cube.html?v=2.0.0-dev.11
-// @resource     foxbiliCubeCss https://v4.gh-proxy.org/https://raw.githubusercontent.com/zeemood/tampermonkey-scripts/develop/fenbi/cube/cube.css?v=2.0.0-dev.11
-// @resource     foxbiliCubeJs https://v4.gh-proxy.org/https://raw.githubusercontent.com/zeemood/tampermonkey-scripts/develop/fenbi/cube/cube.js?v=2.0.0-dev.11
-// @resource     foxbiliCubeCore https://v4.gh-proxy.org/https://raw.githubusercontent.com/zeemood/tampermonkey-scripts/develop/fenbi/cube/cube-core.js?v=2.0.0-dev.11
+// @resource     foxbiliAssistantCss https://v4.gh-proxy.org/https://raw.githubusercontent.com/zeemood/tampermonkey-scripts/develop/fenbi/styles/foxbili-assistant.css?v=2.0.0-dev.12
+// @resource     foxbiliTiCopierCss https://v4.gh-proxy.org/https://raw.githubusercontent.com/zeemood/tampermonkey-scripts/develop/fenbi/styles/ti-copier.css?v=2.0.0-dev.12
+// @resource     foxbiliWebdavCss https://v4.gh-proxy.org/https://raw.githubusercontent.com/zeemood/tampermonkey-scripts/develop/fenbi/styles/webdav.css?v=2.0.0-dev.12
+// @resource     foxbiliHoverDictCss https://v4.gh-proxy.org/https://raw.githubusercontent.com/zeemood/tampermonkey-scripts/develop/fenbi/styles/hover-dict.css?v=2.0.0-dev.12
+// @resource     foxbiliPrintLayoutCss https://v4.gh-proxy.org/https://raw.githubusercontent.com/zeemood/tampermonkey-scripts/develop/fenbi/styles/print-layout.css?v=2.0.0-dev.12
+// @resource     foxbiliPrintDocumentCss https://v4.gh-proxy.org/https://raw.githubusercontent.com/zeemood/tampermonkey-scripts/develop/fenbi/styles/print-document.css?v=2.0.0-dev.12
+// @resource     foxbiliQuestionSelectorCss https://v4.gh-proxy.org/https://raw.githubusercontent.com/zeemood/tampermonkey-scripts/develop/fenbi/styles/question-selector.css?v=2.0.0-dev.12
+// @resource     foxbiliFocusPracticeCss https://v4.gh-proxy.org/https://raw.githubusercontent.com/zeemood/tampermonkey-scripts/develop/fenbi/styles/focus-practice.css?v=2.0.0-dev.12
+// @resource     foxbiliReviewReportCss https://v4.gh-proxy.org/https://raw.githubusercontent.com/zeemood/tampermonkey-scripts/develop/fenbi/styles/review-report.css?v=2.0.0-dev.12
+// @resource     foxbiliCubeHtml https://v4.gh-proxy.org/https://raw.githubusercontent.com/zeemood/tampermonkey-scripts/develop/fenbi/cube.html?v=2.0.0-dev.12
+// @resource     foxbiliCubeCss https://v4.gh-proxy.org/https://raw.githubusercontent.com/zeemood/tampermonkey-scripts/develop/fenbi/cube/cube.css?v=2.0.0-dev.12
+// @resource     foxbiliCubeJs https://v4.gh-proxy.org/https://raw.githubusercontent.com/zeemood/tampermonkey-scripts/develop/fenbi/cube/cube.js?v=2.0.0-dev.12
+// @resource     foxbiliCubeCore https://v4.gh-proxy.org/https://raw.githubusercontent.com/zeemood/tampermonkey-scripts/develop/fenbi/cube/cube-core.js?v=2.0.0-dev.12
+// @resource     foxbiliWechatRewardQr https://v4.gh-proxy.org/https://raw.githubusercontent.com/zeemood/tampermonkey-scripts/develop/fenbi/assets/wechat-donate.png?v=2.0.0-dev.12
 // @license      AGPL-3.0-only
 // @noframes
 // ==/UserScript==
@@ -63,15 +64,18 @@
         return String(GM_info.script.version);
       }
     } catch (err) { /* 使用内置版本号兜底 */ }
-    return '2.0.0-dev.11';
+    return '2.0.0-dev.12';
   })();
   // 开发版统一检查 develop 分支，使用 SemVer 预发布号区分开发构建与正式版本。
-  const UPDATE_SCRIPT_URL = 'https://v4.gh-proxy.org/https://github.com/zeemood/tampermonkey-scripts/blob/develop/fenbi/fenbi.foxbili-assistant.user.js?v=2.0.0-dev.11';
+  const UPDATE_SCRIPT_URL = 'https://v4.gh-proxy.org/https://github.com/zeemood/tampermonkey-scripts/blob/develop/fenbi/fenbi.foxbili-assistant.user.js?v=2.0.0-dev.12';
   const UPDATE_VERSION_SOURCES = [
     { url: UPDATE_SCRIPT_URL, kind: 'text' },
   ];
   const AUTO_UPDATE_CHECK_DELAY = 1800;
   const AUTO_UPDATE_CHECK_INTERVAL = 30 * 60 * 1000;
+  const NOTICE_ACK_KEY = 'fa.notice.acknowledged-version';
+  const REWARD_QR_RESOURCE_NAME = 'foxbiliWechatRewardQr';
+  const REWARD_QR_FALLBACK_URL = 'https://v4.gh-proxy.org/https://raw.githubusercontent.com/zeemood/tampermonkey-scripts/develop/fenbi/assets/wechat-donate.png?v=' + VERSION;
   const LEGACY_BRAND = String.fromCharCode(101, 108, 105, 101, 110);
   const POS_KEY = 'fa-fab-position-v1';
   const FAB_SIZE = 56;
@@ -296,6 +300,8 @@
   let snapTimer = 0;
   let memberReportUnsubscribe = null;
   let menuAvailabilityTimer = 0;
+  let noticeLayer = null;
+  let noticeReturnFocus = null;
   let updateLayer = null;
   let updateReturnFocus = null;
   let updateCheckBusy = false;
@@ -805,6 +811,116 @@
     }, AUTO_UPDATE_CHECK_INTERVAL);
   }
 
+  function rewardQrSource() {
+    try {
+      if (typeof GM_getResourceURL === 'function') {
+        const resourceUrl = GM_getResourceURL(REWARD_QR_RESOURCE_NAME);
+        if (resourceUrl) return resourceUrl;
+      }
+    } catch (err) {
+      console.warn('[FoxBili助手] 微信赞赏码资源读取失败，已改用在线地址', err);
+    }
+    return REWARD_QR_FALLBACK_URL;
+  }
+
+  function closeNoticeModal() {
+    if (!noticeLayer) return;
+    const oldLayer = noticeLayer;
+    noticeLayer = null;
+    oldLayer.classList.remove('open');
+    setTimeout(() => oldLayer.remove(), 180);
+    const target = noticeReturnFocus;
+    noticeReturnFocus = null;
+    if (target && target.isConnected && typeof target.focus === 'function') {
+      try {
+        target.focus({ preventScroll: true });
+      } catch (err) {
+        target.focus();
+      }
+    }
+  }
+
+  function acknowledgeNotice() {
+    try {
+      if (typeof GM_setValue === 'function') GM_setValue(NOTICE_ACK_KEY, VERSION);
+    } catch (err) {
+      console.warn('[FoxBili助手] 使用须知确认状态保存失败', err);
+    }
+    closeNoticeModal();
+  }
+
+  function openNoticeModal() {
+    if (!root || !fab || noticeLayer) return;
+    if (panelOpen) closePanel();
+    noticeReturnFocus = fab;
+
+    const layer = document.createElement('div');
+    layer.className = 'fa-modal-layer fa-notice-layer';
+    layer.innerHTML = `
+      <div class="fa-modal-dialog fa-notice-dialog" role="dialog" aria-modal="true" aria-labelledby="fa-notice-title" aria-describedby="fa-notice-lead">
+        <div class="fa-notice-head">
+          <div class="fa-notice-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 3 4.5 6v5.5c0 4.4 3.1 7.8 7.5 9.5 4.4-1.7 7.5-5.1 7.5-9.5V6L12 3Z"/><path d="M12 8v5"/><path d="M12 16.5h.01"/></svg>
+          </div>
+          <div class="fa-notice-heading">
+            <h2 class="fa-notice-title" id="fa-notice-title">使用须知</h2>
+            <p class="fa-notice-subtitle" id="fa-notice-lead">先看重点，再决定是否继续使用</p>
+          </div>
+        </div>
+        <div class="fa-notice-reward">
+          <figure class="fa-notice-qr">
+            <img alt="微信赞赏码" draggable="false">
+          </figure>
+          <div class="fa-notice-reward-copy">
+            <p class="fa-notice-reward-title">如果它帮到了你</p>
+            <p class="fa-notice-reward-desc">欢迎微信扫码赞赏，金额随心，完全自愿。</p>
+            <p class="fa-notice-reward-note">赞赏不购买功能或服务，也不构成任何承诺。</p>
+          </div>
+        </div>
+        <div class="fa-notice-body" tabindex="0">
+          <ul class="fa-notice-points">
+            <li><strong>仅供学习研究</strong>：第三方开源辅助脚本，与粉笔官方无隶属、合作或授权关系。</li>
+            <li><strong>使用风险自担</strong>：脚本可能失效或与平台规则冲突，账号限制、数据丢失、成绩异常等损失由使用者自行承担。脚本按“现状”提供，不保证可用性或结果，不同意请卸载。</li>
+            <li><strong>请勿滥用</strong>：不得批量抓取、刷量、绕过付费或权限、干扰平台或侵犯版权，请遵守法律法规及平台规则。</li>
+            <li><strong>开源协议</strong>：AGPL-3.0-only；本脚本按“现状”提供，不附带任何明示或暗示的担保。分发修改版或通过网络向用户提供修改版服务时，须保留版权与许可声明、标明修改，并以首选修改形式提供完整的对应源码。详见<a class="fa-notice-link" href="https://github.com/zeemood/tampermonkey-scripts" target="_blank" rel="noopener noreferrer">GitHub 仓库</a>。</li>
+            <li><strong>鸣谢</strong>：开发过程中参考了以下开源工作——试卷打印作者火焰百合；专注模式参考 PaperPage 的设计，原作者 VVCY。感谢以上作者的开源分享，与原作者及平台均无隶属、合作或授权关系。</li>
+          </ul>
+        </div>
+        <button class="fa-notice-ack" type="button">我已阅读并同意</button>
+      </div>
+    `;
+    layer.querySelector('.fa-notice-qr img').src = rewardQrSource();
+    const acknowledgeButton = layer.querySelector('.fa-notice-ack');
+    acknowledgeButton.addEventListener('click', acknowledgeNotice);
+    layer.addEventListener('keydown', (event) => {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        event.stopPropagation();
+      } else if (event.key === 'Tab') {
+        event.preventDefault();
+        acknowledgeButton.focus();
+      }
+    });
+
+    root.appendChild(layer);
+    noticeLayer = layer;
+    void layer.offsetWidth;
+    layer.classList.add('open');
+    acknowledgeButton.focus({ preventScroll: true });
+  }
+
+  function maybeShowNotice() {
+    let acknowledgedVersion = '';
+    try {
+      if (typeof GM_getValue === 'function') {
+        acknowledgedVersion = String(GM_getValue(NOTICE_ACK_KEY, '') || '');
+      }
+    } catch (err) {
+      console.warn('[FoxBili助手] 使用须知确认状态读取失败', err);
+    }
+    if (acknowledgedVersion !== String(VERSION)) openNoticeModal();
+  }
+
   function buildCubePageHtml() {
     const template = GM_getResourceText(CUBE_HTML_RESOURCE_NAME) || '';
     const css = GM_getResourceText(CUBE_CSS_RESOURCE_NAME) || '';
@@ -906,6 +1022,10 @@
             <span class="fa-feature-name">WebDAV设置</span>
             <span class="fa-chevron" aria-hidden="true">›</span>
           </button>
+          <button class="fa-feature-row fa-action" type="button" data-action="notice" aria-label="使用须知（查看使用风险、免责声明与开源协议）" data-title="使用须知">
+            <span class="fa-feature-name">使用须知</span>
+            <span class="fa-chevron" aria-hidden="true">›</span>
+          </button>
           <button class="fa-feature-row fa-action" type="button" data-action="update" aria-label="检查更新" data-title="检查更新">
             <span class="fa-feature-name">检查更新</span>
             <span class="fa-feature-trailing">
@@ -976,6 +1096,7 @@
       closePanel();
       if (module && typeof module.openSettings === 'function') module.openSettings();
     });
+    panel.querySelector('[data-action="notice"]').addEventListener('click', openNoticeModal);
     const updateButton = panel.querySelector('[data-action="update"]');
     updateButton.addEventListener('click', () => {
       void checkForUpdates(updateButton);
@@ -1180,6 +1301,7 @@
     syncTiCopier(isTiCopierEnabled());
     syncHoverDict(isHoverDictEnabled());
     syncSolutionVideoHider(isSolutionVideoHiderEnabled());
+    maybeShowNotice();
     startAutoUpdateWatch();
   }
 

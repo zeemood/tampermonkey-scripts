@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
 <title>FoxBili 六面体 · 展开图 3D 折叠</title>
-<link rel="stylesheet" href="./cube/cube.css?v=2.2.0">
+<link rel="stylesheet" href="./cube/cube.css?v=2.1.1">
 </head>
 <body>
 
@@ -17,21 +17,21 @@
     <div class="sidebar-head">
       <div>
         <h1>FoxBili <span>六面体</span></h1>
-        <div class="subtitle">选择展开图 → 自动识别 / 调整对齐 → 同平面排开 → 逐个翻转</div>
+        <div class="subtitle">上传图片 → 自动识别 / 选类型 → 贴图对齐 → 折叠成 3D 六面体</div>
       </div>
       <button class="collapse-btn" data-close="left" title="收起">✕</button>
     </div>
 
     <div>
-      <h3 class="section-title">① 选择展开图</h3>
-      <button class="btn full" id="btn-upload">＋ 选择图片 / 拍照</button>
+      <h3 class="section-title">① 上传展开图</h3>
+      <button class="btn full" id="btn-upload">📁 选择图片 / 拍照</button>
       <input type="file" id="file-input" accept="image/*" hidden>
       <div class="btn-row">
         <button class="btn" id="btn-sample">使用示例图</button>
         <button class="btn" id="btn-autofit">自动适应</button>
       </div>
       <div id="recognize-status" class="recognize-status" hidden role="status" aria-live="polite"></div>
-      <p class="hint">新图会生成一个新的六面体草稿，已有六面体不会丢失。桌面可点按钮或把图片拖到画布；手机/平板可拍照。</p>
+      <p class="hint">桌面可点按钮或把图片拖到画布；手机/平板点按钮选择图片或拍照。上传后会自动识别展开图类型。</p>
     </div>
 
     <div id="type-panel">
@@ -102,23 +102,41 @@
       <canvas id="align-canvas"></canvas>
       <div id="align-empty">
         <div class="big">▦</div>
-        <div id="align-empty-text">请选择或上传图片，也可使用示例图</div>
+        <div>请选择或上传图片，也可使用示例图</div>
       </div>
     </div>
-    <div id="three-view"></div>
+    <div id="three-view">
+      <div id="view-axis-hud" aria-hidden="true">
+        <svg viewBox="-56 -54 112 100" aria-hidden="true" focusable="false">
+          <g id="axis-triad">
+            <line x1="0" y1="0" x2="0" y2="-32" stroke="#22a06b" stroke-width="3.5" stroke-linecap="round"/>
+            <path d="M0 -39 L-5 -31 L5 -31 Z" fill="#22a06b"/>
+            <text x="-4" y="-45" fill="#17885a" font-size="12" font-weight="800">Y</text>
+            <line x1="0" y1="0" x2="-25" y2="21" stroke="#3a7bd5" stroke-width="3.5" stroke-linecap="round"/>
+            <path d="M-30 26 L-20 24 L-26 16 Z" fill="#3a7bd5"/>
+            <text x="-44" y="31" fill="#2f6bc0" font-size="12" font-weight="800">Z</text>
+          </g>
+          <circle cx="0" cy="0" r="18" fill="none" stroke="#e25555" stroke-width="2.2" stroke-dasharray="4 4"/>
+          <circle cx="0" cy="0" r="7" fill="#ffffff" stroke="#e25555" stroke-width="2.2"/>
+          <circle cx="0" cy="0" r="2.4" fill="#e25555"/>
+          <text x="28" y="4" fill="#cf4444" font-size="11" font-weight="800">视</text>
+        </svg>
+        <div class="hud-title">动态视图三轴</div>
+        <div class="hud-caption" id="hud-caption">等待折叠完成</div>
+      </div>
+    </div>
   </main>
 
   <aside class="sidebar" id="sidebar-right">
     <div class="sidebar-head">
       <div>
         <h1 style="font-size:14px;">控制面板</h1>
-        <div class="subtitle">自动识别 / 对齐草稿 / 单盒翻转 / 同平面陈列</div>
+        <div class="subtitle">自动识别 / 贴图对齐 / 折叠 / 多盒搭建</div>
       </div>
       <button class="collapse-btn" data-close="right" title="收起">✕</button>
     </div>
 
     <div id="align-controls">
-      <div id="draft-banner" class="draft-banner" role="status" aria-live="polite"></div>
       <h3 class="section-title">图片对齐调整</h3>
 
       <div class="dir-pad">
@@ -145,13 +163,10 @@
       <p class="hint">拖拽画布平移图片；拖动网格中心圆点可移动参考网格。<b>滚轮/双指</b>缩放（最大 100×）。</p>
       <label class="chk"><input type="checkbox" id="edge-mark-toggle" checked> 标记贴合边（1–7 同号同色）</label>
       <div class="divider"></div>
-      <button class="btn primary full" id="btn-generate">生成并加入场景</button>
+      <button class="btn primary full" id="btn-generate">③ 生成 3D 纸盒</button>
       <div class="btn-row">
         <button class="btn" id="btn-reset-align">重置对齐</button>
         <button class="btn" id="btn-grid-center">网格居中</button>
-      </div>
-      <div class="btn-row">
-        <button class="btn full" id="btn-back-scene" disabled>取消并返回场景</button>
       </div>
     </div>
 
@@ -179,28 +194,59 @@
 
       <div class="divider"></div>
 
-      <h3 class="section-title">单独翻转</h3>
-      <p class="hint" style="margin:0 0 7px;">仅翻转<b>所选六面体</b>；方向以当前屏幕为准，其他六面体与镜头都不动。</p>
-      <div class="flip-grid">
-        <button class="btn small" id="btn-rot-up" title="所选六面体朝屏幕上方向上翻转 90°" disabled>↑ 上翻 90°</button>
-        <button class="btn small" id="btn-rot-down" title="所选六面体朝屏幕下方向下翻转 90°" disabled>↓ 下翻 90°</button>
-        <button class="btn small" id="btn-rot-left" title="所选六面体朝屏幕左方向左翻转 90°" disabled>← 左翻 90°</button>
-        <button class="btn small" id="btn-rot-right" title="所选六面体朝屏幕右方向右翻转 90°" disabled>→ 右翻 90°</button>
+      <h3 class="section-title">动态三轴 <span class="axis-state" id="axis-state">仅三面视角可用</span></h3>
+      <p class="hint" style="margin:0 0 7px;">三轴取自<b>当前视野</b>，不绑定某一面；每次旋转完成后，按新的三面视角重建。</p>
+      <div class="axis-panel">
+        <div class="axis-row axis-z">
+          <div class="axis-label"><b><span class="axis-dot"></span>Z · 前后轴</b><small>上下翻转</small></div>
+          <div class="axis-actions">
+            <button class="btn" id="btn-rot-up" title="绕当前 Z 轴向上翻转 90°" disabled>↑ 上翻</button>
+            <button class="btn" id="btn-rot-down" title="绕当前 Z 轴向下翻转 90°" disabled>↓ 下翻</button>
+          </div>
+        </div>
+        <div class="axis-row axis-y">
+          <div class="axis-label"><b><span class="axis-dot"></span>Y · 顶底轴</b><small>左右转动</small></div>
+          <div class="axis-actions">
+            <button class="btn" id="btn-rot-left" title="绕当前 Y 轴向左转动 90°" disabled>← 左转</button>
+            <button class="btn" id="btn-rot-right" title="绕当前 Y 轴向右转动 90°" disabled>→ 右转</button>
+          </div>
+        </div>
+        <div class="axis-row axis-x">
+          <div class="axis-label"><b><span class="axis-dot"></span>视 · 法线</b><small>画面旋转</small></div>
+          <div class="axis-actions">
+            <button class="btn" id="btn-rot-ccw-z" title="绕当前视线轴逆时针旋转 90°" disabled>↺ 逆时针</button>
+            <button class="btn" id="btn-rot-cw-z" title="绕当前视线轴顺时针旋转 90°" disabled>↻ 顺时针</button>
+          </div>
+        </div>
+      </div>
+      <p class="hint">
+        只有<b>三面可见</b>且旋转停稳后可用。右转始终朝当前视野的右侧转动面，上下翻转后仍保持同一方向；上下翻转同理。
+      </p>
+      <div class="btn-row">
+        <button class="btn primary full" id="btn-rot-correct" title="回到图一所示的三面视角">⟲ 回到三面视角</button>
       </div>
 
       <div class="divider"></div>
 
-      <h3 class="section-title">六面体 <span class="count-badge" id="box-count">0 / 24</span></h3>
-      <p class="hint" id="box-info" style="margin:0 0 7px;">还没有六面体。点“添加展开图”开始制作。</p>
-      <button class="btn primary full" id="btn-add-cube">＋ 添加展开图</button>
-      <div class="btn-row">
-        <button class="btn" id="btn-realign-selected" disabled>↺ 重新对齐所选</button>
-        <button class="btn danger" id="btn-box-delete" disabled>🗑 删除所选</button>
+      <h3 class="section-title">多六面体 <span class="count-badge" id="box-count">0 / 24</span></h3>
+      <p class="hint" id="box-info" style="margin:0 0 7px;">点选盒子后可拖动、吸附堆叠；拖动空白处旋转视角。</p>
+      <div class="box-grid">
+        <button class="btn small" id="btn-box-up" disabled>↑ 上移一层</button>
+        <button class="btn small" id="btn-box-down" disabled>↓ 下移一层</button>
+        <button class="btn small" id="btn-box-rot-ccw" disabled>↺ 左转 90°</button>
+        <button class="btn small" id="btn-box-rot-cw" disabled>↻ 右转 90°</button>
+        <button class="btn small" id="btn-box-copy" disabled>⧉ 复制</button>
+        <button class="btn small danger" id="btn-box-delete" disabled>🗑 删除</button>
       </div>
       <div class="btn-row">
-        <button class="btn full" id="btn-fit-all" disabled>⤢ 适应全部</button>
+        <button class="btn full" id="btn-fit-all">⤢ 适应全部</button>
       </div>
-      <p class="hint">点选六面体即可切换；拖动空白处旋转视角，滚轮/双指缩放。所有六面体自动排在同一水平面。</p>
+
+      <div class="divider"></div>
+      <div class="btn-row">
+        <button class="btn" id="btn-back-align">← 重新对齐</button>
+        <button class="btn" id="btn-reselect">重选展开图</button>
+      </div>
     </div>
   </aside>
 </div>
@@ -214,7 +260,7 @@
 }
 </script>
 
-<script src="./cube/cube-core.js?v=2.2.0"></script>
-<script src="./cube/cube.js?v=2.2.0"></script>
+<script src="./cube/cube-core.js?v=2.1.1"></script>
+<script src="./cube/cube.js?v=2.1.1"></script>
 </body>
 </html>

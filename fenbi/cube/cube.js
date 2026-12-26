@@ -19,7 +19,9 @@
     pairGlueEdges,
     detectNetFromImageData,
     computeAlignmentFromDetection,
-    computeCubeLayout
+    findGroundSlot,
+    findDropY,
+    isOccupied
   } = core;
 
   const THREE = await import('three');
@@ -79,22 +81,34 @@ const foldVal    = document.getElementById('fold-val');
 const btnUnfold  = document.getElementById('btn-unfold');
 const btnFold    = document.getElementById('btn-fold');
 
-const draftBannerEl    = document.getElementById('draft-banner');
-const btnBackScene     = document.getElementById('btn-back-scene');
-const alignEmptyText   = document.getElementById('align-empty-text');
+const viewAxisHud  = document.getElementById('view-axis-hud');
+const axisTriad    = document.getElementById('axis-triad');
+const hudCaption   = document.getElementById('hud-caption');
+const axisStateEl  = document.getElementById('axis-state');
+const btnBackAlign = document.getElementById('btn-back-align');
+const btnReselect  = document.getElementById('btn-reselect');
 
 const btnRotUp      = document.getElementById('btn-rot-up');
 const btnRotDown    = document.getElementById('btn-rot-down');
 const btnRotLeft    = document.getElementById('btn-rot-left');
 const btnRotRight   = document.getElementById('btn-rot-right');
+const btnRotCCWZ    = document.getElementById('btn-rot-ccw-z');
+const btnRotCWZ     = document.getElementById('btn-rot-cw-z');
+const btnRotCorrect = document.getElementById('btn-rot-correct');
+const dynamicRotButtons = [
+  btnRotUp, btnRotDown, btnRotLeft, btnRotRight, btnRotCCWZ, btnRotCWZ,
+];
 
 const chkXray        = document.getElementById('chk-xray');
 const xrayOpacitySlider = document.getElementById('xray-opacity');
 const xrayOpacityVal = document.getElementById('xray-opacity-val');
 const boxCountEl     = document.getElementById('box-count');
 const boxInfoEl      = document.getElementById('box-info');
-const btnAddCube     = document.getElementById('btn-add-cube');
-const btnRealignSelected = document.getElementById('btn-realign-selected');
+const btnBoxUp       = document.getElementById('btn-box-up');
+const btnBoxDown     = document.getElementById('btn-box-down');
+const btnBoxRotCCW   = document.getElementById('btn-box-rot-ccw');
+const btnBoxRotCW    = document.getElementById('btn-box-rot-cw');
+const btnBoxCopy     = document.getElementById('btn-box-copy');
 const btnBoxDelete   = document.getElementById('btn-box-delete');
 const btnFitAll      = document.getElementById('btn-fit-all');
 
@@ -111,14 +125,14 @@ let imgScale = 1;
 let canvasW = 600, canvasH = 600;
 let lastCellSize = 0;
 let gridOffX = 0, gridOffY = 0;
-let draftBoxId = null;   // null = 新草稿（第 boxes.length + 1 个）；数字 = 重新对齐已有盒
-let edgeMarksVisible = true;
 const GRID_ANCHOR_HIT = 22;
 const GRID_ANCHOR_MARGIN = 16;
 let recognizeToken = 0;
 
 const SCALE_MIN = 0.01;
 const SCALE_MAX = 100;
+
+let targetQuat = new THREE.Quaternion();
 
 /* ============================================================
    4. 角度工具
@@ -564,7 +578,6 @@ function drawAlign() {
 }
 
 function updateAlignCanvasSize() {
-  if (mode !== 'align') return;
   const rect = alignView.getBoundingClientRect();
   const cw = Math.max(100, rect.width);
   const ch = Math.max(100, rect.height);
@@ -575,19 +588,14 @@ function updateAlignCanvasSize() {
   canvasH = ch;
   clampGridOffset();
 
-  if (selectedType && oldCell) {
+  if (selectedType && img && oldCell) {
     const layout = computeGridLayout(selectedType.cells, canvasW, canvasH);
     if (layout.cellSize > 0) {
       const ratio = layout.cellSize / oldCell;
-      gridOffX *= ratio;
-      gridOffY *= ratio;
-      clampGridOffset();
-      if (img) {
-        imgScale = Math.max(SCALE_MIN, Math.min(SCALE_MAX, imgScale * ratio));
-        imgX *= ratio;
-        imgY *= ratio;
-        syncAlignSliders();
-      }
+      imgScale = Math.max(SCALE_MIN, Math.min(SCALE_MAX, imgScale * ratio));
+      imgX *= ratio;
+      imgY *= ratio;
+      syncAlignSliders();
     }
   }
   drawAlign();
@@ -750,11 +758,7 @@ btnGridCenter.addEventListener('click', () => {
   drawAlign();
 });
 
-edgeMarkToggle.addEventListener('change', () => {
-  edgeMarksVisible = !!edgeMarkToggle.checked;
-  applyEdgeMarksAll();
-  drawAlign();
-});
+edgeMarkToggle.addEventListener('change', drawAlign);
 
 canvas.addEventListener('wheel', (e) => {
   if (!img || mode !== 'align') return;
@@ -925,31 +929,19 @@ function recognizeAndAlign() {
 
 function loadImageFromBlob(blob) {
   if (!blob) return;
-  // 在 3D 场景中直接选图时，先进入“待添加第 n 个”的新草稿，已有六面体保持不动。
-  if (mode === 'three') beginNewDraft();
   const url = URL.createObjectURL(blob);
   const image = new Image();
   image.onload = () => {
-    onNewImageReady(image);
+    img = image;
+    resetImageTransform();
     URL.revokeObjectURL(url);
+    recognizeAndAlign();
   };
   image.onerror = () => {
     URL.revokeObjectURL(url);
     setRecognizeStatus('fail', '图片加载失败，请重新选择。');
   };
   image.src = url;
-}
-
-function onNewImageReady(image) {
-  img = image;
-  // 同一新草稿里换图也回到画面中心；重新对齐已有盒时保留用户调好的网格位置。
-  if (draftBoxId === null) {
-    gridOffX = 0;
-    gridOffY = 0;
-  }
-  resetImageTransform();
-  recognizeAndAlign();
-  updateDraftChrome();
 }
 
 function loadImageFromFile(file) {
@@ -1060,132 +1052,11 @@ function generateSampleImage(cells) {
 
 btnSample.addEventListener('click', async () => {
   if (!selectedType) return;
-  if (mode === 'three') beginNewDraft();
-  const type = selectedType;
-  const image = await generateSampleImage(type.cells);
-  if (mode !== 'align') return;
+  const image = await generateSampleImage(selectedType.cells);
   img = image;
-  selectedType = type;
-  if (draftBoxId === null) {
-    gridOffX = 0;
-    gridOffY = 0;
-  }
   hideRecognizeStatus();
   autoFitToGrid();
-  updateDraftChrome();
 });
-
-/* ============================================================
-   9b. 草稿工作台（新草稿 / 重新对齐所选 / 取消）
-   ============================================================ */
-function updateDraftChrome() {
-  const editing = draftBoxId === null ? null : (boxes.find(b => b.id === draftBoxId) || null);
-  if (editing) {
-    draftBannerEl.textContent = `重新对齐 #${editing.id}：调整后点“保存对齐并更新所选”。`;
-    btnGenerate.textContent = '保存对齐并更新所选';
-    alignEmptyText.textContent = '正在重新对齐所选六面体，请稍候…';
-  } else {
-    draftBannerEl.textContent = `待添加第 ${boxes.length + 1} 个六面体：选择展开图后自动识别，也可在下方列表手动选择类型。`;
-    btnGenerate.textContent = '生成并加入场景';
-    alignEmptyText.textContent = '请选择或上传图片，也可使用示例图';
-  }
-  btnGenerate.disabled = !img || !selectedType;
-  btnBackScene.disabled = editing ? false : boxes.length === 0;
-}
-
-function resetDraftGlobals() {
-  img = null;
-  imgX = 0;
-  imgY = 0;
-  imgRot = 0;
-  imgRotTarget = 0;
-  imgScale = 1;
-  gridOffX = 0;
-  gridOffY = 0;
-  lastCellSize = 0;
-}
-
-function beginNewDraft() {
-  hideRecognizeStatus();
-  if (mode !== 'align') showAlignView();
-  draftBoxId = null;
-  resetDraftGlobals();
-  fileInput.value = '';
-  clampGridOffset();
-  syncAlignSliders();
-  drawAlign();
-  updateDraftChrome();
-}
-
-function captureDraftAlignment() {
-  // 截图/贴图用最终朝向，避免在旋转动画途中生成立即出现偏移。
-  imgRot = imgRotTarget;
-  clampGridOffset();
-  const layout = computeGridLayout(selectedType.cells, canvasW, canvasH);
-  return {
-    image: img,
-    type: selectedType,
-    state: {
-      imgX,
-      imgY,
-      imgScale,
-      imgRot: normDeg(imgRot) * DEG,
-      gridOffX,
-      gridOffY,
-      cellSize: layout.cellSize
-    }
-  };
-}
-
-function applyAlignState(type, state) {
-  selectedType = type;
-  const layout = computeGridLayout(selectedType.cells, canvasW, canvasH);
-  const oldCell = state.cellSize > 0 ? state.cellSize : layout.cellSize;
-  const ratio = layout.cellSize / oldCell;
-  img = state.image;
-  imgX = state.imgX * ratio;
-  imgY = state.imgY * ratio;
-  imgScale = Math.max(SCALE_MIN, Math.min(SCALE_MAX, state.imgScale * ratio));
-  imgRot = state.imgRot;
-  imgRotTarget = state.imgRot;
-  gridOffX = state.gridOffX * ratio;
-  gridOffY = state.gridOffY * ratio;
-  lastCellSize = layout.cellSize;
-  clampGridOffset();
-  syncAlignSliders();
-  drawAlign();
-  updateDraftChrome();
-}
-
-function editActiveBox() {
-  if (mode !== 'three') return;
-  const box = getActiveBox();
-  if (!box || !box.align) return;
-  hideRecognizeStatus();
-  showAlignView();
-  draftBoxId = box.id;
-  selectedType = box.align.type;
-  clearTypeFiltersForRecognition();
-  setActiveChip('');
-  renderTypeGrid();
-  // state 里只存几何参数，原图单独存在 align.image；恢复草稿时两者一起传回。
-  applyAlignState(selectedType, Object.assign({ image: box.align.image }, box.align.state));
-}
-
-function cancelDraft() {
-  if (mode !== 'align') return;
-  hideRecognizeStatus();
-  draftBoxId = null;
-  resetDraftGlobals();
-  fileInput.value = '';
-  if (boxes.length > 0) {
-    enterThreeMode(false);
-    return;
-  }
-  syncAlignSliders();
-  drawAlign();
-  updateDraftChrome();
-}
 
 /* ============================================================
    10. 纹理裁剪
@@ -1277,136 +1148,35 @@ function buildFoldTree(cells) {
    ============================================================ */
 let threeInitialized = false;
 let scene, camera, renderer, controls;
+let rotator, dragGhost;
 let boxes = [];
 let activeBoxId = null;
 let nextBoxId = 1;
+let faceGroups = [];   // 当前选中盒子的面组引用（供三轴可见性判断）
+let foldNodes = [];    // 当前选中盒子的折叠节点引用
 let lastTime = performance.now();
 let threeLastW = 0, threeLastH = 0;
 const MAX_BOXES = 24;
 let xrayOn = false;
 let xrayOpacity = 0.45;
 
-// 初始三面机位：从右上前方看向原点，+Y 为屏幕上方。
-const CANONICAL_VIEW_DIR = new THREE.Vector3(0.62, 0.52, 1.0).normalize();
-const CANONICAL_CAMERA_DISTANCE = 7.6;
+const CANONICAL_VIEW_QUAT = new THREE.Quaternion().setFromEuler(new THREE.Euler(35 * DEG, -45 * DEG, 0, 'XYZ'));
+const CANONICAL_CAMERA_POS = new THREE.Vector3(0, 0, 7.6);
+const WORLD_Z = new THREE.Vector3(0, 0, 1);
+const IDENTITY_QUAT = new THREE.Quaternion();
+let viewRollSteps = 0;
+let viewAxesReady = false;
 
 const raycaster = new THREE.Raycaster();
 const pointerNdc = new THREE.Vector2();
 const _centerWp = new THREE.Vector3();
-const _flipAxis = new THREE.Vector3();
-const _flipQuat = new THREE.Quaternion();
+const _rayOrigin = new THREE.Vector3();
+const _rayDir = new THREE.Vector3();
+const _rotatorInv = new THREE.Matrix4();
+const _hitPoint = new THREE.Vector3();
+let dragState = null;
 let blankPointer = null;
 
-/* ---------- 共享的 3D 贴合边标记资源 ---------- */
-let glueBandGeo = null, glueBadgeGeo = null;
-const glueBandMaterialCache = new Map();
-const glueBadgeMaterialCache = new Map();
-
-function getGlueBandGeometry() {
-  if (!glueBandGeo) {
-    glueBandGeo = new THREE.PlaneGeometry(S * 0.76, S * 0.045);
-    glueBandGeo.userData.shared = true;
-  }
-  return glueBandGeo;
-}
-
-function getGlueBadgeGeometry() {
-  if (!glueBadgeGeo) {
-    glueBadgeGeo = new THREE.PlaneGeometry(S * 0.2, S * 0.2);
-    glueBadgeGeo.userData.shared = true;
-  }
-  return glueBadgeGeo;
-}
-
-function getGlueBandMaterial(pair) {
-  let m = glueBandMaterialCache.get(pair);
-  if (!m) {
-    const color = GLUE_COLORS[(pair - 1) % GLUE_COLORS.length];
-    m = new THREE.MeshBasicMaterial({
-      color,
-      transparent: true,
-      opacity: 0.95,
-      side: THREE.DoubleSide,
-      depthWrite: false,
-      toneMapped: false
-    });
-    m.userData.shared = true;
-    glueBandMaterialCache.set(pair, m);
-  }
-  return m;
-}
-
-function getGlueBadgeMaterial(pair) {
-  let m = glueBadgeMaterialCache.get(pair);
-  if (m) return m;
-  const color = GLUE_COLORS[(pair - 1) % GLUE_COLORS.length];
-  const cv = document.createElement('canvas');
-  cv.width = cv.height = 128;
-  const c = cv.getContext('2d');
-  c.clearRect(0, 0, 128, 128);
-  c.beginPath();
-  c.arc(64, 64, 51, 0, Math.PI * 2);
-  c.fillStyle = 'rgba(255,255,255,0.97)';
-  c.fill();
-  c.lineWidth = 10;
-  c.strokeStyle = color;
-  c.stroke();
-  c.fillStyle = color;
-  c.font = '800 72px -apple-system, "Segoe UI", sans-serif';
-  c.textAlign = 'center';
-  c.textBaseline = 'middle';
-  c.fillText(String(pair), 64, 69);
-  const tex = new THREE.CanvasTexture(cv);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  tex.anisotropy = 8;
-  tex.needsUpdate = true;
-  tex.userData.shared = true;
-  m = new THREE.MeshBasicMaterial({
-    map: tex,
-    transparent: true,
-    side: THREE.DoubleSide,
-    depthWrite: false,
-    toneMapped: false
-  });
-  m.userData.shared = true;
-  glueBadgeMaterialCache.set(pair, m);
-  return m;
-}
-
-/* 在一张贴图面的局部坐标（-S/2..S/2）里，为该面外露的贴合边加上彩带与数字牌。 */
-function createGlueMarkersForCell(col, row, edges) {
-  const group = new THREE.Group();
-  group.name = 'glue-markers';
-  for (const edge of edges) {
-    const pair = edge.pair;
-    const band = new THREE.Mesh(getGlueBandGeometry(), getGlueBandMaterial(pair));
-    const badge = new THREE.Mesh(getGlueBadgeGeometry(), getGlueBadgeMaterial(pair));
-    band.renderOrder = 4;
-    badge.renderOrder = 5;
-    if (edge.side === 'right') {
-      band.position.set(S / 2 - S * 0.055, 0, 0);
-      band.rotation.z = Math.PI / 2;
-      badge.position.set(S / 2 - S * 0.14, 0, 0);
-    } else if (edge.side === 'left') {
-      band.position.set(-S / 2 + S * 0.055, 0, 0);
-      band.rotation.z = Math.PI / 2;
-      badge.position.set(-S / 2 + S * 0.14, 0, 0);
-    } else if (edge.side === 'up') {
-      band.position.set(0, S / 2 - S * 0.055, 0);
-      badge.position.set(0, S / 2 - S * 0.14, 0);
-    } else {
-      band.position.set(0, -S / 2 + S * 0.055, 0);
-      badge.position.set(0, -S / 2 + S * 0.14, 0);
-    }
-    band.position.z = 0.006;
-    badge.position.z = 0.007;
-    group.add(band);
-    group.add(badge);
-  }
-  return group;
-}
-
-/* ---------- 面网格 / 销毁 ---------- */
 function createFaceMesh(texture) {
   const grp = new THREE.Group();
   const geo = new THREE.PlaneGeometry(S, S);
@@ -1432,24 +1202,18 @@ function createFaceMesh(texture) {
 
   grp.userData.faceMaterials = [front.material, back.material];
   grp.userData.edgeMaterial = edges.material;
-  // 只把纸面本身当作点选目标，避免点到彩色数字牌时选不中盒子。
-  grp.userData.hitMeshes = [front, back];
   grp.add(front);
   grp.add(back);
   grp.add(edges);
   return grp;
 }
 
-/* 标记几何/材质/数字纹理是所有盒子共享的，不能随单个盒子销毁。 */
 function disposeObject(obj) {
   obj.traverse(o => {
-    if (o.geometry && !o.geometry.userData.shared) o.geometry.dispose();
+    if (o.geometry) o.geometry.dispose();
     if (o.material) {
-      const mats = Array.isArray(o.material) ? o.material : [o.material];
-      for (const m of mats) {
-        if (m.userData && m.userData.shared) continue;
-        m.dispose();
-      }
+      if (Array.isArray(o.material)) o.material.forEach(m => m.dispose());
+      else o.material.dispose();
     }
   });
 }
@@ -1463,7 +1227,7 @@ function initThree() {
   scene.fog = new THREE.Fog(0xeef1f5, 16, 34);
 
   camera = new THREE.PerspectiveCamera(42, 1, 0.1, 120);
-  camera.position.copy(CANONICAL_VIEW_DIR).multiplyScalar(CANONICAL_CAMERA_DISTANCE);
+  camera.position.set(0, 0, 7.6);
 
   renderer = new THREE.WebGLRenderer({ antialias: true });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
@@ -1495,11 +1259,22 @@ function initThree() {
   rim.position.set(-4, 6, -9);
   scene.add(rim);
 
-  camera.lookAt(0, 0, 0);
-  controls.update();
+  rotator = new THREE.Group();
+  scene.add(rotator);
+  targetQuat.identity();
+  rotator.quaternion.identity();
+
+  // 拖动盒子时的落点幽灵框（位于 rotator 的格点坐标系内）
+  dragGhost = new THREE.LineSegments(
+    new THREE.EdgesGeometry(new THREE.BoxGeometry(S * 0.96, S * 0.96, S * 0.96)),
+    new THREE.LineBasicMaterial({ color: 0x2f6bc0, transparent: true, opacity: 0.9, depthTest: false })
+  );
+  dragGhost.visible = false;
+  dragGhost.renderOrder = 5;
+  rotator.add(dragGhost);
 }
 
-/* ---------- 透明显示 / 贴合边标记显隐 ---------- */
+/* ---------- 多六面体：创建、绑定、选中 ---------- */
 function applyXrayToBox(box, needsUpdate = false) {
   for (const m of box.materials) {
     m.transparent = xrayOn;
@@ -1513,89 +1288,56 @@ function applyXrayAll(needsUpdate = false) {
   for (const box of boxes) applyXrayToBox(box, needsUpdate);
 }
 
-function applyEdgeMarksToBox(box) {
-  for (const g of box.markerGroups) g.visible = edgeMarksVisible;
-}
-
-function applyEdgeMarksAll() {
-  for (const box of boxes) applyEdgeMarksToBox(box);
-}
-
-/* ---------- 六面体的创建 / 重建 / 选中 / 同平面布局 ---------- */
-function createBox({ cells, textures, align, foldProgress = 0, foldTarget = foldProgress }) {
+function createBox({ cells, textures, gx, gy, gz, yawSteps = 0, foldProgress = 0, foldTarget = foldProgress }) {
   const id = nextBoxId++;
   const box = {
     id,
     cells: cells.map(([c, r]) => [c, r]),
     textures,
-    align,
     group: new THREE.Group(),
     foldRoot: new THREE.Group(),
-    targetQuat: new THREE.Quaternion(),
     faceGroups: [],
-    markerGroups: [],
     foldNodes: [],
-    hitMeshes: [],
     materials: [],
     edgeMaterials: [],
+    gx, gy, gz,
+    yawSteps,
     foldProgress: 0,
     foldTarget: 0
   };
 
   box.group.userData.boxId = id;
+  box.group.position.set(gx * S, gy * S, gz * S);
+  box.group.rotation.y = yawSteps * Math.PI / 2;
   box.group.add(box.foldRoot);
-  scene.add(box.group);
+  rotator.add(box.group);
 
   const { root, nodes } = buildFoldTree(box.cells);
   buildBoxContent(box, root, nodes, textures);
   setFold(box, Math.max(0, Math.min(1, foldProgress)));
   box.foldTarget = Math.max(0, Math.min(1, foldTarget));
   applyXrayToBox(box, true);
-  applyEdgeMarksToBox(box);
   boxes.push(box);
   return box;
 }
 
 function buildBoxContent(box, rootNode, nodes, textures) {
   box.faceGroups = [];
-  box.markerGroups = [];
   box.materials = [];
   box.edgeMaterials = [];
-  box.hitMeshes = [];
   box.foldNodes = nodes;
-
-  const glue = pairGlueEdges(box.cells);
-  const edgesByCell = new Map();
-  if (glue && glue.valid) {
-    for (const edge of glue.edges) {
-      const key = edge.col + ',' + edge.row;
-      if (!edgesByCell.has(key)) edgesByCell.set(key, []);
-      edgesByCell.get(key).push(edge);
-    }
-  }
 
   function buildNode(node) {
     const grp = new THREE.Group();
     const tex = textures.get(node.col + ',' + node.row);
     const mesh = createFaceMesh(tex);
     grp.add(mesh);
-    box.hitMeshes.push(...mesh.userData.hitMeshes);
 
     box.faceGroups.push(grp);
     box.materials.push(...mesh.userData.faceMaterials);
     box.edgeMaterials.push(mesh.userData.edgeMaterial);
     node.group = grp;
     node.pivot = null;
-
-    const edgeList = edgesByCell.get(node.col + ',' + node.row);
-    if (edgeList && edgeList.length) {
-      const frontMarkers = createGlueMarkersForCell(node.col, node.row, edgeList);
-      grp.add(frontMarkers);
-      const backMarkers = frontMarkers.clone(true);
-      backMarkers.rotation.y = Math.PI;
-      grp.add(backMarkers);
-      box.markerGroups.push(frontMarkers, backMarkers);
-    }
 
     for (const child of node.children) {
       const pivot = new THREE.Group();
@@ -1633,23 +1375,6 @@ function buildBoxContent(box, rootNode, nodes, textures) {
   setFold(box, 0);
 }
 
-function rebuildBox(box, cells, textures) {
-  const p = box.foldProgress;
-  for (const child of [...box.foldRoot.children]) {
-    box.foldRoot.remove(child);
-    disposeObject(child);
-  }
-  for (const tex of box.textures.values()) tex.dispose();
-
-  box.cells = cells.map(([c, r]) => [c, r]);
-  box.textures = textures;
-  const { root, nodes } = buildFoldTree(box.cells);
-  buildBoxContent(box, root, nodes, textures);
-  setFold(box, p);
-  applyXrayToBox(box, true);
-  applyEdgeMarksToBox(box);
-}
-
 function setFold(box, p) {
   if (!box) return;
   box.foldProgress = p;
@@ -1672,6 +1397,8 @@ function getActiveBox() {
 
 function bindActiveBox(box) {
   activeBoxId = box ? box.id : null;
+  faceGroups = box ? box.faceGroups : [];
+  foldNodes = box ? box.foldNodes : [];
 }
 
 function syncFoldUI() {
@@ -1703,22 +1430,21 @@ function updateBoxUI() {
   const box = getActiveBox();
   const has = !!box;
 
-  btnRotUp.disabled = !has;
-  btnRotDown.disabled = !has;
-  btnRotLeft.disabled = !has;
-  btnRotRight.disabled = !has;
-  btnRealignSelected.disabled = !has;
+  btnBoxRotCCW.disabled = !has;
+  btnBoxRotCW.disabled = !has;
+  btnBoxCopy.disabled = !has || boxes.length >= MAX_BOXES;
   btnBoxDelete.disabled = !has;
-  btnAddCube.disabled = boxes.length >= MAX_BOXES;
+  btnBoxUp.disabled = !has || isOccupied(boxes, box.gx, box.gy + 1, box.gz, box.id);
+  btnBoxDown.disabled = !has || box.gy <= 0 || isOccupied(boxes, box.gx, box.gy - 1, box.gz, box.id);
   btnFitAll.disabled = boxes.length === 0;
 
   if (has) {
-    const t = box.align && box.align.type;
-    boxInfoEl.textContent = `已选 #${box.id}` + (t ? ` · 类型 #${t.idx}（${t.profile}）` : '');
+    const yawDeg = (((box.yawSteps % 4) + 4) % 4) * 90;
+    boxInfoEl.textContent = `已选 #${box.id} · 格点 (${box.gx}, ${box.gy}, ${box.gz}) · 朝向 ${yawDeg}°。可拖到其他列自动堆叠。`;
   } else if (boxes.length > 0) {
-    boxInfoEl.textContent = `共 ${boxes.length} 个六面体。点选一个即可单独翻转或控制折叠。`;
+    boxInfoEl.textContent = '点选盒子后可拖动、堆叠、旋转或复制；拖动空白处旋转视角。';
   } else {
-    boxInfoEl.textContent = '还没有六面体。点“添加展开图”开始制作。';
+    boxInfoEl.textContent = '还没有六面体。回到制作台点“生成 3D 纸盒”即可添加。';
   }
 }
 
@@ -1730,35 +1456,73 @@ function selectBox(id) {
   updateBoxUI();
 }
 
-function layoutBoxes() {
-  // 场景间距要容纳未折叠的展开图（最大 5×5 格），否则多张网面会互相遮挡；核心默认间距 1.55 不变。
-  const layout = computeCubeLayout(boxes.length, S * 5.4);
-  for (let i = 0; i < boxes.length; i++) {
-    boxes[i].group.position.set(layout[i].x, 0, layout[i].z);
+function placeBox(box, gx, gy, gz) {
+  box.gx = gx;
+  box.gy = gy;
+  box.gz = gz;
+  box.group.position.set(gx * S, gy * S, gz * S);
+  updateBoxUI();
+}
+
+function rotateBoxYaw(box, deltaSteps) {
+  box.yawSteps = (((box.yawSteps + deltaSteps) % 4) + 4) % 4;
+  box.group.rotation.y = box.yawSteps * Math.PI / 2;
+  updateBoxUI();
+}
+
+function copyActiveBox() {
+  const src = getActiveBox();
+  if (!src) return;
+  if (boxes.length >= MAX_BOXES) {
+    alert('最多只能放置 ' + MAX_BOXES + ' 个六面体');
+    return;
   }
+
+  // 每张贴图都独立重建，避免复制品和原件共享会被 dispose 的纹理对象
+  const textures = new Map();
+  for (const [key, tex] of src.textures) {
+    const nt = new THREE.CanvasTexture(tex.image);
+    nt.colorSpace = THREE.SRGBColorSpace;
+    nt.anisotropy = 8;
+    nt.needsUpdate = true;
+    textures.set(key, nt);
+  }
+
+  const slot = findGroundSlot(boxes);
+  const copy = createBox({
+    cells: src.cells,
+    textures,
+    gx: slot.gx,
+    gy: slot.gy,
+    gz: slot.gz,
+    yawSteps: src.yawSteps,
+    foldProgress: src.foldProgress,
+    foldTarget: src.foldTarget
+  });
+  selectBox(copy.id);
 }
 
 function deleteActiveBox() {
   const box = getActiveBox();
   if (!box) return;
+  if (dragState) finishThreeDrag(false);
+
   const idx = boxes.indexOf(box);
-  scene.remove(box.group);
+  rotator.remove(box.group);
   disposeObject(box.group);
   for (const tex of box.textures.values()) tex.dispose();
   boxes.splice(idx, 1);
-  layoutBoxes();
 
   if (boxes.length === 0) {
     selectBox(null);
-    return;
+  } else {
+    const next = boxes[Math.min(idx, boxes.length - 1)];
+    selectBox(next.id);
   }
-  selectBox(boxes[Math.min(idx, boxes.length - 1)].id);
-  fitAllBoxes();
 }
 
 function fitAllBoxes() {
   if (!boxes.length || !camera || !controls) return;
-  updateCentering();
   scene.updateMatrixWorld(true);
   const bounds = new THREE.Box3();
   for (const box of boxes) bounds.expandByObject(box.group);
@@ -1766,27 +1530,13 @@ function fitAllBoxes() {
 
   const sphere = bounds.getBoundingSphere(new THREE.Sphere());
   const vFov = camera.fov * DEG;
-
-  // 桌面端右侧控制栏浮在画布上方；把它遮住的右侧宽度从“可见画布”里扣掉，
-  // 否则排开后的末个六面体会被面板挡住。移动端侧栏默认是抽屉，不参与计算。
-  const viewW = Math.max(1, threeView.clientWidth);
-  const viewH = Math.max(1, threeView.clientHeight);
-  const panelOpen = sidebarRight && !sidebarRight.classList.contains('collapsed') && !isMobile();
-  let safeW = viewW;
-  if (panelOpen) {
-    const stageRect = threeView.getBoundingClientRect();
-    const panelRect = sidebarRight.getBoundingClientRect();
-    const covered = Math.max(0, stageRect.right - panelRect.left);
-    if (covered > 0 && covered < viewW * 0.6) safeW = Math.max(viewW * 0.4, viewW - covered - 12);
-  }
-  const safeAspect = Math.max(0.01, safeW / viewH);
-  const hFov = 2 * Math.atan(Math.tan(vFov / 2) * safeAspect);
+  const hFov = 2 * Math.atan(Math.tan(vFov / 2) * Math.max(0.01, camera.aspect));
   const distV = sphere.radius / Math.sin(vFov / 2);
   const distH = sphere.radius / Math.sin(hFov / 2);
   const distance = Math.max(distV, distH) * 1.08;
 
   const dir = camera.position.clone().sub(controls.target);
-  if (dir.lengthSq() < 1e-8) dir.copy(CANONICAL_VIEW_DIR);
+  if (dir.lengthSq() < 1e-8) dir.set(0, 0, 1);
   dir.normalize();
 
   controls.target.copy(sphere.center);
@@ -1794,24 +1544,12 @@ function fitAllBoxes() {
   controls.maxDistance = Math.max(22, distance * 1.35);
   camera.far = Math.max(120, distance + sphere.radius + 20);
   camera.updateProjectionMatrix();
-
-  // 把画面主体平移到“左栏与右栏之间可见区域”的水平中心。
-  const shiftPx = (viewW - safeW) / 2;
-  camera.lookAt(controls.target);
-  camera.updateMatrixWorld(true);
-  if (shiftPx > 0.5) {
-    const right = new THREE.Vector3().setFromMatrixColumn(camera.matrixWorld, 0);
-    const shiftWorld = (2 * shiftPx / viewW) * distance * Math.tan(vFov / 2) * camera.aspect;
-    controls.target.addScaledVector(right, shiftWorld);
-    camera.position.addScaledVector(right, shiftWorld);
-    camera.lookAt(controls.target);
-  }
   controls.update();
+  if (mode === 'three') updateViewAxesUI(0);
 }
 
-/* 每个盒子各自以六个面的当前平均位置为中心；盒子的独立翻转与折叠都不会把它带离自己的格子。 */
 function updateCentering() {
-  if (!scene || boxes.length === 0) return;
+  if (!rotator || boxes.length === 0) return;
   for (const box of boxes) box.foldRoot.position.set(0, 0, 0);
   scene.updateMatrixWorld(true);
 
@@ -1843,28 +1581,33 @@ function onThreeResize() {
 }
 
 /* ============================================================
-   13. 模式切换 / 提交草稿
+   13. 模式切换
    ============================================================ */
+function setTargetEuler(xRad, yRad, zRad) {
+  const q = new THREE.Quaternion().setFromEuler(new THREE.Euler(xRad, yRad, zRad, 'XYZ'));
+  targetQuat.copy(q);
+}
+
+/**
+ * 回到正三面机位。
+ * 先关闭阻尼并 update 一次：OrbitControls 会在非阻尼分支里把残留的
+ * sphericalDelta 清零，避免拖拽后的惯性在 reset 之后继续把相机转偏；
+ * 然后再 reset / 摆回标准机位，最后恢复阻尼。
+ */
 function resetOrbitToCanonicalView() {
   if (!controls || !camera) return;
-  // 先关闭阻尼并 update，清掉拖拽残留的 sphericalDelta；摆好机位后再恢复阻尼。
   const damping = controls.enableDamping;
   controls.enableDamping = false;
   controls.update();
-  camera.position.copy(CANONICAL_VIEW_DIR).multiplyScalar(CANONICAL_CAMERA_DISTANCE);
+  controls.reset();
+  camera.position.copy(CANONICAL_CAMERA_POS);
   controls.target.set(0, 0, 0);
-  controls.maxDistance = 22;
-  camera.far = 120;
-  camera.updateProjectionMatrix();
-  camera.up.set(0, 1, 0);
-  camera.lookAt(controls.target);
   controls.update();
   controls.enableDamping = damping;
 }
 
-function enterThreeMode(resetCamera = false) {
+function enterThreeMode(resetCamera = true) {
   mode = 'three';
-  blankPointer = null;
   alignView.style.display = 'none';
   threeView.style.display = 'block';
   alignControls.style.display = 'none';
@@ -1874,38 +1617,41 @@ function enterThreeMode(resetCamera = false) {
   threeLastH = 0;
   onThreeResize();
 
-  if (resetCamera) resetOrbitToCanonicalView();
+  if (resetCamera) {
+    viewRollSteps = 0;
+    viewAxesReady = false;
+    targetQuat.copy(CANONICAL_VIEW_QUAT);
+    rotator.quaternion.copy(CANONICAL_VIEW_QUAT);
+
+    resetOrbitToCanonicalView();
+    controls.maxDistance = 22;
+    camera.far = 120;
+    camera.updateProjectionMatrix();
+    updateViewAxesUI(0);
+  }
+
   if (controls) controls.enabled = true;
   syncFoldUI();
   updateBoxUI();
-  updateSelectionHighlight();
 
   if (isMobile()) closeDrawers();
 }
 
-function showAlignView() {
-  mode = 'align';
+function exitThreeMode() {
+  if (dragState) finishThreeDrag(false);
   blankPointer = null;
+  if (controls) controls.enabled = true;
+
+  mode = 'align';
   alignView.style.display = 'block';
   threeView.style.display = 'none';
   alignControls.style.display = 'block';
   threeControls.style.display = 'none';
+
   updateAlignCanvasSize();
   drawAlign();
-  if (isMobile()) closeDrawers();
-}
 
-function buildCurrentTextures(type) {
-  clampGridOffset();
-  const layout = computeGridLayout(type.cells, canvasW, canvasH);
-  const textures = new Map();
-  for (const [c, r] of type.cells) {
-    const x = layout.originX + c * layout.cellSize;
-    const y = layout.originY + r * layout.cellSize;
-    const tex = makeTextureFromImage(img, { x, y, size: layout.cellSize });
-    textures.set(c + ',' + r, tex);
-  }
-  return textures;
+  if (isMobile()) closeDrawers();
 }
 
 function generate3D() {
@@ -1913,142 +1659,314 @@ function generate3D() {
     alert('请先上传图片或使用示例图，并选择展开图类型');
     return;
   }
-  const editingBox = draftBoxId === null ? null : (boxes.find(b => b.id === draftBoxId) || null);
-  if (!editingBox && boxes.length >= MAX_BOXES) {
+  if (boxes.length >= MAX_BOXES) {
     alert('最多只能放置 ' + MAX_BOXES + ' 个六面体');
     return;
   }
 
   clampGridOffset();
-  imgRot = imgRotTarget;
-  const type = selectedType;
-  const layout = computeGridLayout(type.cells, canvasW, canvasH);
+  const layout = computeGridLayout(selectedType.cells, canvasW, canvasH);
   if (layout.cellSize <= 0) return;
 
-  const textures = buildCurrentTextures(type);
-  const align = captureDraftAlignment();
-  draftBoxId = null;
-
-  if (editingBox) {
-    rebuildBox(editingBox, type.cells, textures);
-    editingBox.align = align;
-    selectBox(editingBox.id);
-    enterThreeMode(false);
-    updateCentering();
-    updateDraftChrome();
-    return;
+  const textures = new Map();
+  for (const [c, r] of selectedType.cells) {
+    const x = layout.originX + c * layout.cellSize;
+    const y = layout.originY + r * layout.cellSize;
+    const tex = makeTextureFromImage(img, { x, y, size: layout.cellSize });
+    textures.set(c + ',' + r, tex);
   }
 
-  initThree();
   const wasEmpty = boxes.length === 0;
-  const box = createBox({ cells: type.cells, textures, align });
-  layoutBoxes();
+  initThree();
+  const slot = findGroundSlot(boxes);
+  const box = createBox({
+    cells: selectedType.cells,
+    textures,
+    gx: slot.gx,
+    gy: slot.gy,
+    gz: slot.gz
+  });
   selectBox(box.id);
   enterThreeMode(wasEmpty);
-  fitAllBoxes();
-  updateDraftChrome();
 }
 
 /* ============================================================
-   14. 3D 交互：点选六面体、单独翻转
+   14. 3D 交互
    ============================================================ */
+const _faceCenter = new THREE.Vector3();
+const _faceQuat = new THREE.Quaternion();
+const _faceNormal = new THREE.Vector3();
+const _toCamera = new THREE.Vector3();
+
+function foldedFaceCount() {
+  if (!rotator || !camera || faceGroups.length === 0) return 0;
+  scene.updateMatrixWorld(true);
+  camera.updateMatrixWorld();
+  let count = 0;
+  for (const group of faceGroups) {
+    group.getWorldPosition(_faceCenter);
+    group.getWorldQuaternion(_faceQuat);
+    _faceNormal.set(0, 0, 1).applyQuaternion(_faceQuat);
+    _toCamera.copy(camera.position).sub(_faceCenter);
+    if (_faceNormal.dot(_toCamera) > 1e-4) count++;
+  }
+  return count;
+}
+
+function isCanonicalThreeView() {
+  if (!camera) return false;
+  camera.updateMatrixWorld();
+  // 只判断相机姿态（沿 -Z 正视、上方向为 +Y），不判断位置：
+  // 缩放 / “适应全部” 会改变相机与目标点的距离或中心，但三面视角的朝向不变。
+  return camera.quaternion.angleTo(IDENTITY_QUAT) < 0.002;
+}
+
+function updateViewAxesUI(visibleCount = 0) {
+  if (!viewAxisHud || !axisStateEl) return;
+  if (axisTriad) axisTriad.setAttribute('transform', `rotate(${-viewRollSteps * 90})`);
+  const box = getActiveBox();
+  const folded = !!box && Math.abs(box.foldProgress - 1) < 0.002 && Math.abs(box.foldTarget - 1) < 0.002;
+  const settled = rotator && targetQuat && rotator.quaternion.angleTo(targetQuat) < 0.0008;
+  const canonical = isCanonicalThreeView();
+  const ready = mode === 'three' && folded && settled && canonical && visibleCount === 3;
+
+  viewAxesReady = ready;
+  dynamicRotButtons.forEach(button => { if (button) button.disabled = !ready; });
+  viewAxisHud.classList.toggle('is-disabled', !ready);
+
+  let caption = '等待折叠完成';
+  let state = '仅三面视角可用';
+  let tone = '';
+  if (!box) {
+    caption = '请先生成并点选一个六面体';
+    state = '未选中盒子';
+    tone = 'is-paused';
+  } else if (!folded) {
+    caption = '折叠完成后启用';
+    state = '等待折叠';
+  } else if (!settled) {
+    caption = '旋转中 · 重算三轴…';
+    state = '旋转中';
+    tone = 'is-busy';
+  } else if (!canonical) {
+    caption = '拖拽后已暂停 · 回到三面视角可用';
+    state = '自由观察中';
+    tone = 'is-paused';
+  } else if (visibleCount === 3) {
+    caption = '三轴已就绪 · 跟随当前三面视角';
+    state = '三面视角 · 可用';
+    tone = 'is-ready';
+  } else {
+    caption = `当前可见 ${visibleCount} 面`;
+    state = '仅三面视角可用';
+    tone = 'is-paused';
+  }
+  hudCaption.textContent = caption;
+  axisStateEl.textContent = state;
+  axisStateEl.className = 'axis-state ' + tone;
+}
+
+/* Canonical view basis, rolled by the on-screen ↻/↺ controls. */
+function currentViewAxis(name) {
+  const v = name === 'x' ? new THREE.Vector3(1, 0, 0)
+    : name === 'y' ? new THREE.Vector3(0, 1, 0)
+      : new THREE.Vector3(0, 0, 1);
+  v.applyQuaternion(CANONICAL_VIEW_QUAT);
+  if (viewRollSteps) v.applyAxisAngle(WORLD_Z, viewRollSteps * 90 * DEG);
+  return v.normalize();
+}
+
+function markAxesBusy(label) {
+  viewAxesReady = false;
+  dynamicRotButtons.forEach(button => { if (button) button.disabled = true; });
+  viewAxisHud.classList.add('is-disabled');
+  hudCaption.textContent = label;
+  axisStateEl.textContent = '旋转中';
+  axisStateEl.className = 'axis-state is-busy';
+}
+
+function rotateCubeWithViewAxis(axisName, degrees) {
+  if (!viewAxesReady || mode !== 'three' || !rotator || !targetQuat) return;
+  const axis = currentViewAxis(axisName);
+  const delta = new THREE.Quaternion().setFromAxisAngle(axis, degrees * DEG);
+  targetQuat.premultiply(delta).normalize();
+  markAxesBusy('旋转中 · 重建三轴…');
+}
+
+function rotatePicture(degrees) {
+  if (!viewAxesReady || mode !== 'three' || !rotator || !targetQuat) return;
+  const delta = new THREE.Quaternion().setFromAxisAngle(WORLD_Z, degrees * DEG);
+  targetQuat.premultiply(delta).normalize();
+  viewRollSteps = (viewRollSteps + Math.round(degrees / 90) + 4) % 4;
+  markAxesBusy('画面旋转中 · 三轴同步转动…');
+}
+
+function returnToThreeFaceView() {
+  if (!rotator || !targetQuat || !controls || !camera) return;
+  viewRollSteps = 0;
+  targetQuat.copy(CANONICAL_VIEW_QUAT);
+  resetOrbitToCanonicalView();
+  if (mode === 'three') markAxesBusy('正在回到正三面视角…');
+}
+
+/* ---------- 指针：选中、拖动吸附、点空白取消选中 ---------- */
 function updatePointerRay(clientX, clientY) {
-  const dom = renderer.domElement;
-  const rect = dom.getBoundingClientRect();
+  if (!renderer || !camera) return false;
+  const rect = renderer.domElement.getBoundingClientRect();
+  if (rect.width < 1 || rect.height < 1) return false;
   pointerNdc.x = ((clientX - rect.left) / rect.width) * 2 - 1;
   pointerNdc.y = -((clientY - rect.top) / rect.height) * 2 + 1;
-  camera.updateMatrixWorld();
+  scene.updateMatrixWorld(true);
+  camera.updateMatrixWorld(true);
   raycaster.setFromCamera(pointerNdc, camera);
+  return true;
 }
 
 function pickBoxAt(clientX, clientY) {
-  if (!renderer || !camera) return null;
-  updatePointerRay(clientX, clientY);
-  const targets = [];
-  for (const b of boxes) targets.push(...b.hitMeshes);
-  if (!targets.length) return null;
-  const hits = raycaster.intersectObjects(targets, false);
+  if (!updatePointerRay(clientX, clientY)) return null;
+  const hits = raycaster.intersectObjects(boxes.map(b => b.group), true);
   for (const hit of hits) {
-    let o = hit.object;
-    while (o && o.userData.boxId === undefined) o = o.parent;
-    if (o) return boxes.find(b => b.id === o.userData.boxId) || null;
+    if (!hit.object.isMesh) continue;
+    let obj = hit.object;
+    while (obj && obj.userData.boxId === undefined) obj = obj.parent;
+    if (!obj) continue;
+    const found = boxes.find(b => b.id === obj.userData.boxId);
+    if (found) return found;
   }
   return null;
 }
 
+function pointerToLattice(planeY) {
+  _rotatorInv.copy(rotator.matrixWorld).invert();
+  _rayOrigin.copy(raycaster.ray.origin).applyMatrix4(_rotatorInv);
+  _rayDir.copy(raycaster.ray.direction).transformDirection(_rotatorInv).normalize();
+  if (Math.abs(_rayDir.y) < 1e-6) return null;
+  const t = (planeY - _rayOrigin.y) / _rayDir.y;
+  if (t <= 0) return null;
+  _hitPoint.copy(_rayOrigin).addScaledVector(_rayDir, t);
+  return { gx: Math.round(_hitPoint.x / S), gz: Math.round(_hitPoint.z / S) };
+}
+
 function onThreePointerDown(e) {
-  if (mode !== 'three' || !camera) return;
+  if (mode !== 'three' || !threeInitialized || !renderer) return;
+  if (e.target !== renderer.domElement) return;
   if (e.pointerType === 'mouse' && e.button !== 0) return;
-  const box = pickBoxAt(e.clientX, e.clientY);
-  if (!box) {
-    blankPointer = { pointerId: e.pointerId, x: e.clientX, y: e.clientY };
+
+  if (dragState) {
+    // 拖动进行中忽略额外指针
+    e.preventDefault();
+    e.stopPropagation();
     return;
   }
-  // 命中六面体：只负责选中，不让 OrbitControls 在同一按下的拖动里旋转镜头。
-  e.stopPropagation();
-  selectBox(box.id);
+
+  const hitBox = pickBoxAt(e.clientX, e.clientY);
+  if (hitBox) {
+    e.preventDefault();
+    e.stopPropagation(); // 不要让 OrbitControls 接手这次拖动
+    blankPointer = null;
+    controls.enabled = false;
+    selectBox(hitBox.id);
+    dragState = {
+      pointerId: e.pointerId,
+      boxId: hitBox.id,
+      startX: e.clientX,
+      startY: e.clientY,
+      started: false,
+      planeY: (hitBox.gy - 0.5) * S,
+      original: { gx: hitBox.gx, gy: hitBox.gy, gz: hitBox.gz },
+      lastTarget: null
+    };
+    try { renderer.domElement.setPointerCapture(e.pointerId); } catch (_) {}
+  } else {
+    blankPointer = { pointerId: e.pointerId, x: e.clientX, y: e.clientY };
+  }
+}
+
+function onThreePointerMove(e) {
+  if (!dragState || e.pointerId !== dragState.pointerId) return;
+  const dx = e.clientX - dragState.startX;
+  const dy = e.clientY - dragState.startY;
+  if (!dragState.started) {
+    if (Math.hypot(dx, dy) <= 4) return;
+    dragState.started = true;
+  }
+
+  const box = boxes.find(b => b.id === dragState.boxId);
+  if (!box) { finishThreeDrag(false); return; }
+  if (!updatePointerRay(e.clientX, e.clientY)) return;
+  const target = pointerToLattice(dragState.planeY);
+  if (!target) return;
+
+  if (dragState.lastTarget
+      && dragState.lastTarget.gx === target.gx
+      && dragState.lastTarget.gz === target.gz) return;
+
+  let gy = findDropY(boxes, target.gx, target.gz, box.id);
+  if (!Number.isFinite(gy) || gy < 0) gy = 0;
+  dragState.lastTarget = { gx: target.gx, gy, gz: target.gz };
+
+  box.gx = target.gx;
+  box.gy = gy;
+  box.gz = target.gz;
+  box.group.position.set(box.gx * S, box.gy * S, box.gz * S);
+  if (dragGhost) {
+    dragGhost.position.set(box.gx * S, box.gy * S, box.gz * S);
+    dragGhost.visible = true;
+  }
+  updateBoxUI();
+}
+
+function finishThreeDrag(commit) {
+  if (!dragState) return;
+  const ds = dragState;
+  dragState = null;
+  const box = boxes.find(b => b.id === ds.boxId);
+  if (renderer && renderer.domElement) {
+    try { renderer.domElement.releasePointerCapture(ds.pointerId); } catch (_) {}
+  }
+  if (dragGhost) dragGhost.visible = false;
+
+  if (box) {
+    if (!commit && ds.started) {
+      box.gx = ds.original.gx;
+      box.gy = ds.original.gy;
+      box.gz = ds.original.gz;
+      box.group.position.set(box.gx * S, box.gy * S, box.gz * S);
+    }
+    if (ds.started) updateBoxUI();
+  }
+  if (controls) controls.enabled = true;
 }
 
 function onThreePointerUp(e) {
-  if (mode !== 'three' || !blankPointer) return;
-  if (e.pointerId !== blankPointer.pointerId) return;
-  const moved = Math.hypot(e.clientX - blankPointer.x, e.clientY - blankPointer.y);
-  const isUp = e.type === 'pointerup';
-  blankPointer = null;
-  if (isUp && moved <= 5) selectBox(null);
+  if (dragState && e.pointerId === dragState.pointerId) {
+    finishThreeDrag(e.type === 'pointerup');
+    return;
+  }
+  if (blankPointer && e.pointerId === blankPointer.pointerId) {
+    const bp = blankPointer;
+    blankPointer = null;
+    if (e.type === 'pointerup' && mode === 'three'
+        && Math.hypot(e.clientX - bp.x, e.clientY - bp.y) <= 4) {
+      selectBox(null);
+    }
+  }
 }
 
-threeView.addEventListener('pointerdown', onThreePointerDown, true);
+window.addEventListener('pointerdown', onThreePointerDown, true);
+window.addEventListener('pointermove', onThreePointerMove);
 window.addEventListener('pointerup', onThreePointerUp);
 window.addEventListener('pointercancel', onThreePointerUp);
 
-function getScreenAxis(kind) {
-  if (kind === 'right') _flipAxis.set(1, 0, 0).applyQuaternion(camera.quaternion);
-  else _flipAxis.set(0, 1, 0).applyQuaternion(camera.quaternion);
-  return _flipAxis.normalize();
-}
-
-/**
- * 以当前屏幕方向翻转所选六面体：
- * - 上/下：绕屏幕向右轴，上翻 -90°、下翻 +90°（正面朝屏幕上方/下方滚过去）
- * - 右/左：绕屏幕向上轴，右翻 +90°、左翻 -90°
- * 四元数左乘，镜头与其它盒子的姿态完全不变。
- */
-function flipActiveBox(direction) {
-  const box = getActiveBox();
-  if (!box || !camera) return;
-  let angle = 0;
-  if (direction === 'right') {
-    _flipQuat.setFromAxisAngle(getScreenAxis('up'), Math.PI / 2);
-    angle = 1;
-  } else if (direction === 'left') {
-    _flipQuat.setFromAxisAngle(getScreenAxis('up'), -Math.PI / 2);
-    angle = 1;
-  } else if (direction === 'up') {
-    _flipQuat.setFromAxisAngle(getScreenAxis('right'), -Math.PI / 2);
-    angle = 1;
-  } else if (direction === 'down') {
-    _flipQuat.setFromAxisAngle(getScreenAxis('right'), Math.PI / 2);
-    angle = 1;
-  }
-  if (!angle) return;
-  box.targetQuat.premultiply(_flipQuat).normalize();
-}
-
-/* ============================================================
-   15. 3D 控制区事件
-   ============================================================ */
-btnRotUp.addEventListener('click', () => flipActiveBox('up'));
-btnRotDown.addEventListener('click', () => flipActiveBox('down'));
-btnRotLeft.addEventListener('click', () => flipActiveBox('left'));
-btnRotRight.addEventListener('click', () => flipActiveBox('right'));
-
-btnAddCube.addEventListener('click', beginNewDraft);
-btnRealignSelected.addEventListener('click', editActiveBox);
-btnBackScene.addEventListener('click', cancelDraft);
-btnBoxDelete.addEventListener('click', deleteActiveBox);
-btnFitAll.addEventListener('click', fitAllBoxes);
-btnGenerate.addEventListener('click', generate3D);
+/* ---------- 3D 控制区事件 ---------- */
+/* 右转绕当前 Y 轴；上下翻转绕当前 Z 轴；↻/↺ 绕视线法线。 */
+btnRotRight.addEventListener('click', () => rotateCubeWithViewAxis('y',  90));
+btnRotLeft.addEventListener('click',  () => rotateCubeWithViewAxis('y', -90));
+btnRotUp.addEventListener('click',    () => rotateCubeWithViewAxis('z',  90));
+btnRotDown.addEventListener('click',  () => rotateCubeWithViewAxis('z', -90));
+btnRotCWZ.addEventListener('click',   () => rotatePicture(-90));
+btnRotCCWZ.addEventListener('click',  () => rotatePicture( 90));
+btnRotCorrect.addEventListener('click', () => returnToThreeFaceView());
 
 foldSlider.addEventListener('input', () => {
   const box = getActiveBox();
@@ -2069,6 +1987,48 @@ btnFold.addEventListener('click', () => {
   if (box) box.foldTarget = 1;
 });
 
+btnBackAlign.addEventListener('click', () => exitThreeMode());
+
+btnReselect.addEventListener('click', () => {
+  exitThreeMode();
+  img = null;
+  fileInput.value = '';
+  imgX = 0; imgY = 0; imgRot = 0; imgRotTarget = 0; imgScale = 1;
+  hideRecognizeStatus();
+  syncAlignSliders();
+  drawAlign();
+});
+
+btnGenerate.addEventListener('click', generate3D);
+
+/* ---------- 多六面体快捷操作 ---------- */
+btnBoxUp.addEventListener('click', () => {
+  const box = getActiveBox();
+  if (!box) return;
+  if (isOccupied(boxes, box.gx, box.gy + 1, box.gz, box.id)) return;
+  placeBox(box, box.gx, box.gy + 1, box.gz);
+});
+
+btnBoxDown.addEventListener('click', () => {
+  const box = getActiveBox();
+  if (!box) return;
+  const ty = box.gy - 1;
+  if (ty < 0 || isOccupied(boxes, box.gx, ty, box.gz, box.id)) return;
+  placeBox(box, box.gx, ty, box.gz);
+});
+
+btnBoxRotCCW.addEventListener('click', () => {
+  const box = getActiveBox();
+  if (box) rotateBoxYaw(box, 1);
+});
+btnBoxRotCW.addEventListener('click', () => {
+  const box = getActiveBox();
+  if (box) rotateBoxYaw(box, -1);
+});
+btnBoxCopy.addEventListener('click', copyActiveBox);
+btnBoxDelete.addEventListener('click', deleteActiveBox);
+btnFitAll.addEventListener('click', fitAllBoxes);
+
 /* ---------- 透明开关 ---------- */
 chkXray.addEventListener('change', () => {
   xrayOn = !!chkXray.checked;
@@ -2084,7 +2044,7 @@ xrayOpacitySlider.addEventListener('input', () => {
 });
 
 /* ============================================================
-   16. 渲染 / 平滑动画循环
+   15. 渲染 / 平滑动画循环
    ============================================================ */
 function tick(now) {
   requestAnimationFrame(tick);
@@ -2106,7 +2066,7 @@ function tick(now) {
 
   if (mode !== 'three' || !renderer) return;
 
-  // 每个盒子的折叠与翻转各自独立地平滑靠近自己的目标值。
+  // 每个盒子的折叠各自独立向目标值平滑靠近
   const activeBox = getActiveBox();
   for (const box of boxes) {
     const diffFold = box.foldTarget - box.foldProgress;
@@ -2118,26 +2078,33 @@ function tick(now) {
       setFold(box, box.foldTarget);
       if (box === activeBox) syncFoldUI();
     }
+  }
 
-    const angleToTarget = box.group.quaternion.angleTo(box.targetQuat);
+  if (rotator && targetQuat) {
+    const angleToTarget = rotator.quaternion.angleTo(targetQuat);
     if (angleToTarget > 0.0005) {
       const k = 1 - Math.exp(-dt * 7.5);
-      box.group.quaternion.slerp(box.targetQuat, k);
-      if (box.group.quaternion.angleTo(box.targetQuat) < 0.0005) {
-        box.group.quaternion.copy(box.targetQuat);
+      rotator.quaternion.slerp(targetQuat, k);
+      if (rotator.quaternion.angleTo(targetQuat) < 0.0005) {
+        rotator.quaternion.copy(targetQuat);
       }
-    } else if (!box.group.quaternion.equals(box.targetQuat)) {
-      box.group.quaternion.copy(box.targetQuat);
     }
   }
 
   updateCentering();
   controls.update();
+
+  const activeNow = getActiveBox();
+  const foldedNow = activeNow
+    && Math.abs(activeNow.foldProgress - 1) < 0.002
+    && Math.abs(activeNow.foldTarget - 1) < 0.002;
+  updateViewAxesUI((isCanonicalThreeView() && foldedNow
+    && rotator.quaternion.angleTo(targetQuat) < 0.0008) ? foldedFaceCount() : 0);
   renderer.render(scene, camera);
 }
 
 /* ============================================================
-   17. 类型面板折叠、视口高度、初始化
+   16. 类型面板折叠、视口高度、初始化
    ============================================================ */
 const TYPE_PANEL_KEY = 'fenbi.cube.typePanelCollapsed';
 
@@ -2178,7 +2145,6 @@ function scheduleAppHeight() {
 
 applyTypePanelCollapsed(readTypePanelCollapsed(), false);
 
-edgeMarksVisible = !!edgeMarkToggle.checked;
 xrayOpacity = Math.max(0, Math.min(1, (+xrayOpacitySlider.value || 45) / 100));
 xrayOpacitySlider.disabled = !xrayOn;
 
@@ -2189,7 +2155,6 @@ updateHandles();
 syncAlignSliders();
 syncFoldUI();
 updateBoxUI();
-updateDraftChrome();
 applyAppHeight();
 scheduleAppHeight();
 

@@ -681,29 +681,6 @@ function canPlace(boxes, pos, ignoreId = null) {
   return !isOccupied(boxes, pos.gx, pos.gy, pos.gz, ignoreId);
 }
 
-/**
- * 第 4 版单层陈列：所有六面体都在同一水平面（y=0），按接近正方形的网格
- * 自动居中排开。最后一行不足时也居中。返回 [{x,z}]，单位与 spacing 相同。
- */
-function computeCubeLayout(count, spacing = 1.55) {
-  const n = Math.max(0, Math.floor(Number(count) || 0));
-  const step = Number.isFinite(spacing) && spacing > 0 ? spacing : 1.55;
-  if (!n) return [];
-  const cols = Math.ceil(Math.sqrt(n));
-  const rows = Math.ceil(n / cols);
-  const layout = [];
-  for (let i = 0; i < n; i++) {
-    const row = Math.floor(i / cols);
-    const col = i % cols;
-    const rowCount = Math.min(cols, n - row * cols);
-    layout.push({
-      x: (col - (rowCount - 1) / 2) * step,
-      z: (row - (rows - 1) / 2) * step
-    });
-  }
-  return layout;
-}
-
 const api = {
   bbox,
   normalizeCells,
@@ -721,8 +698,7 @@ const api = {
   isOccupied,
   findDropY,
   findGroundSlot,
-  canPlace,
-  computeCubeLayout
+  canPlace
 };
 
 if (typeof module === 'object' && module.exports) module.exports = api;

@@ -6,7 +6,14 @@
 /* ============================================================
    1. 展开图穷举（与原 cube.js 保持同一顺序与命名）
    ============================================================ */
-export function bbox(cells) {
+/*
+ * 以经典脚本形式加载（file:// 直接打开也能运行），同时兼容 Node require：
+ * 浏览器：全局 FoxBiliCubeCore；Node：module.exports。
+ */
+(function (root) {
+  'use strict';
+
+function bbox(cells) {
   let minC = Infinity, maxC = -Infinity, minR = Infinity, maxR = -Infinity;
   for (const [c, r] of cells) {
     if (c < minC) minC = c;
@@ -17,14 +24,14 @@ export function bbox(cells) {
   return { minC, maxC, minR, maxR };
 }
 
-export function normalizeCells(cells) {
+function normalizeCells(cells) {
   const { minC, minR } = bbox(cells);
   return cells
     .map(([c, r]) => [c - minC, r - minR])
     .sort((a, b) => a[1] - b[1] || a[0] - b[0]);
 }
 
-export function getRowCounts(cells) {
+function getRowCounts(cells) {
   const { minR, maxR } = bbox(cells);
   const rows = [];
   for (let r = minR; r <= maxR; r++) {
@@ -69,7 +76,7 @@ const DIRS = [
  * @param {Array<[number, number]>} cells
  * @returns {Array<{col:number,row:number,P:object,R:object,U:object,N:object}>}
  */
-export function foldFaces(cells) {
+function foldFaces(cells) {
   const keyOf = (c, r) => c + ',' + r;
   const map = new Map();
   cells.forEach(([c, r]) => {
@@ -127,7 +134,7 @@ export function foldFaces(cells) {
   return faces;
 }
 
-export function isCubeNet(cells) {
+function isCubeNet(cells) {
   const faces = foldFaces(cells);
   if (faces.length !== 6) return false;
   const C = { x: 0, y: 0, z: 0 };
@@ -144,7 +151,7 @@ export function isCubeNet(cells) {
   return true;
 }
 
-export function generateAllCubeNets() {
+function generateAllCubeNets() {
   const dirs = [[1, 0], [-1, 0], [0, -1], [0, 1]];
   const seenMid = new Set();
   const seenFinal = new Set();
@@ -198,8 +205,8 @@ export function generateAllCubeNets() {
   return results;
 }
 
-export const RAW_NETS = generateAllCubeNets();
-export const NET_TYPES = RAW_NETS.map((cells, i) => {
+const RAW_NETS = generateAllCubeNets();
+const NET_TYPES = RAW_NETS.map((cells, i) => {
   const rows = getRowCounts(cells);
   const profile = rows.join('-');
   return {
@@ -217,7 +224,7 @@ export const NET_TYPES = RAW_NETS.map((cells, i) => {
    ============================================================ */
 
 /** 贴合边 7 对配色（同号同色）。 */
-export const GLUE_COLORS = ['#e53935', '#1e88e5', '#43a047', '#fb8c00', '#8e24aa', '#00897b', '#d81b60'];
+const GLUE_COLORS = ['#e53935', '#1e88e5', '#43a047', '#fb8c00', '#8e24aa', '#00897b', '#d81b60'];
 
 const SIDE_ORDER = ['right', 'left', 'up', 'down'];
 const SIDE_DELTA = { right: [1, 0], left: [-1, 0], up: [0, -1], down: [0, 1] };
@@ -229,7 +236,7 @@ const SIDE_DELTA = { right: [1, 0], left: [-1, 0], up: [0, -1], down: [0, 1] };
  * @returns {{valid:boolean, edges:Array, pairs:Array<{id:number,edges:Array}>}}
  *   edges 每项 {col,row,side,pair}；pairs 按行优先首次出现顺序编号 1–7。
  */
-export function pairGlueEdges(cells) {
+function pairGlueEdges(cells) {
   const faces = foldFaces(cells);
   const faceByKey = new Map(faces.map((f) => [f.col + ',' + f.row, f]));
   const occupied = new Set(cells.map(([c, r]) => c + ',' + r));
@@ -307,7 +314,7 @@ function rotateCellsOnce(cells) {
  * @param {number} [times=1]
  * @returns {Array<[number, number]>} 归一化后的新格子数组
  */
-export function rotateCellsCW(cells, times = 1) {
+function rotateCellsCW(cells, times = 1) {
   let pts = normalizeCells(cells);
   const n = ((Math.round(times) % 4) + 4) % 4;
   for (let i = 0; i < n; i++) pts = rotateCellsOnce(pts);
@@ -480,7 +487,7 @@ function detectAtMinRun(ink, W, H, minRun) {
  * @returns {{ok: boolean, reason?: string, typeIndex?: number, rotationSteps?: number,
  *   rect?: {x:number,y:number,w:number,h:number}, cells?: Array<[number,number]>, cols?: number, rows?: number}}
  */
-export function detectNetFromImageData(imageData, width, height) {
+function detectNetFromImageData(imageData, width, height) {
   const data = imageData && imageData.data;
   const W = Math.floor(width || (imageData && imageData.width) || 0);
   const H = Math.floor(height || (imageData && imageData.height) || 0);
@@ -516,7 +523,7 @@ export function detectNetFromImageData(imageData, width, height) {
  *   layout:{originX:number, originY:number, totalW:number, totalH:number},
  *   canvasW:number, canvasH:number}} ctx
  */
-export function computeAlignmentFromDetection(det, ctx) {
+function computeAlignmentFromDetection(det, ctx) {
   const { imageW, imageH, analysisW, analysisH, layout, canvasW, canvasH } = ctx;
   const sx = imageW / analysisW, sy = imageH / analysisH;
   const r = det.rect;
@@ -560,7 +567,7 @@ function sameId(a, b) {
 /**
  * 指定格点是否被占用（可忽略某个盒子自身）。
  */
-export function isOccupied(boxes, gx, gy, gz, ignoreId = null) {
+function isOccupied(boxes, gx, gy, gz, ignoreId = null) {
   for (const b of boxes) {
     if (sameId(b.id, ignoreId)) continue;
     if (b.gx === gx && b.gy === gy && b.gz === gz) return true;
@@ -571,7 +578,7 @@ export function isOccupied(boxes, gx, gy, gz, ignoreId = null) {
 /**
  * 在列 (gx, gz) 落位时，被拖/被放下的盒子应处的层：当前该列最高占用层 + 1（空列为 0）。
  */
-export function findDropY(boxes, gx, gz, ignoreId = null) {
+function findDropY(boxes, gx, gz, ignoreId = null) {
   let top = -1;
   for (const b of boxes) {
     if (sameId(b.id, ignoreId)) continue;
@@ -583,7 +590,7 @@ export function findDropY(boxes, gx, gz, ignoreId = null) {
 /**
  * 新盒子/副本的默认地面落位：从 (0,0) 沿 +X 方向找第一个 y=0、z=0 的空格。
  */
-export function findGroundSlot(boxes) {
+function findGroundSlot(boxes) {
   const used = new Set();
   for (const b of boxes) {
     if (b.gy === 0 && b.gz === 0) used.add(b.gx);
@@ -596,9 +603,33 @@ export function findGroundSlot(boxes) {
 /**
  * 目标格点是否可放：gy 必须是 ≥0 的整数，且没有被别的盒子占用。
  */
-export function canPlace(boxes, pos, ignoreId = null) {
+function canPlace(boxes, pos, ignoreId = null) {
   if (!pos) return false;
   if (![pos.gx, pos.gy, pos.gz].every(Number.isFinite)) return false;
   if (pos.gy < 0 || pos.gy !== Math.floor(pos.gy)) return false;
   return !isOccupied(boxes, pos.gx, pos.gy, pos.gz, ignoreId);
 }
+
+const api = {
+  bbox,
+  normalizeCells,
+  getRowCounts,
+  foldFaces,
+  isCubeNet,
+  generateAllCubeNets,
+  RAW_NETS,
+  NET_TYPES,
+  GLUE_COLORS,
+  pairGlueEdges,
+  rotateCellsCW,
+  detectNetFromImageData,
+  computeAlignmentFromDetection,
+  isOccupied,
+  findDropY,
+  findGroundSlot,
+  canPlace
+};
+
+if (typeof module === 'object' && module.exports) module.exports = api;
+root.FoxBiliCubeCore = api;
+})(typeof globalThis !== 'undefined' ? globalThis : this);

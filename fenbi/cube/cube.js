@@ -2,23 +2,33 @@
  * FoxBili 助手六面体模块
  * @author zeemood
  */
-import * as THREE from 'three';
-import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+/*
+ * 采用经典脚本 + 动态 import：file:// 直接打开时，外部 ES Module 会被 CORS 拦截，
+ * 但经典脚本可以执行，并可通过 importmap 动态加载 CDN 上的 Three.js。
+ */
+(async () => {
+  'use strict';
 
-const DEG = Math.PI / 180;
-const S = 1;
+  const core = typeof window !== 'undefined' ? window.FoxBiliCubeCore : null;
+  if (!core) throw new Error('六面体核心模块未加载，请刷新页面重试');
 
-import {
-  bbox,
-  NET_TYPES,
-  GLUE_COLORS,
-  pairGlueEdges,
-  detectNetFromImageData,
-  computeAlignmentFromDetection,
-  findGroundSlot,
-  findDropY,
-  isOccupied
-} from './cube-core.mjs';
+  const {
+    bbox,
+    NET_TYPES,
+    GLUE_COLORS,
+    pairGlueEdges,
+    detectNetFromImageData,
+    computeAlignmentFromDetection,
+    findGroundSlot,
+    findDropY,
+    isOccupied
+  } = core;
+
+  const THREE = await import('three');
+  const { OrbitControls } = await import('three/addons/controls/OrbitControls.js');
+
+  const DEG = Math.PI / 180;
+  const S = 1;
 /* ============================================================
    2. DOM 引用
    ============================================================ */
@@ -2170,3 +2180,6 @@ requestAnimationFrame(() => {
 });
 
 requestAnimationFrame(tick);
+})().catch((err) => {
+  console.error('[FoxBili 六面体] 初始化失败：', err);
+});

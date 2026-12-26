@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
 <title>FoxBili 六面体 · 展开图 3D 折叠</title>
-<link rel="stylesheet" href="./cube/cube.css?v=2.0.0-dev.2">
+<link rel="stylesheet" href="./cube/cube.css?v=2.1.0">
 </head>
 <body>
 
@@ -17,16 +17,30 @@
     <div class="sidebar-head">
       <div>
         <h1>FoxBili <span>六面体</span></h1>
-        <div class="subtitle">选择展开图 → 贴图对齐 → 折叠成 3D 六面体</div>
+        <div class="subtitle">上传图片 → 自动识别 / 选类型 → 贴图对齐 → 折叠成 3D 六面体</div>
       </div>
       <button class="collapse-btn" data-close="left" title="收起">✕</button>
     </div>
 
     <div>
-      <h3 class="section-title">
-        ① 展开图类型
+      <h3 class="section-title">① 上传展开图</h3>
+      <button class="btn full" id="btn-upload">📁 选择图片 / 拍照</button>
+      <input type="file" id="file-input" accept="image/*" hidden>
+      <div class="btn-row">
+        <button class="btn" id="btn-sample">使用示例图</button>
+        <button class="btn" id="btn-autofit">自动适应</button>
+      </div>
+      <div id="recognize-status" class="recognize-status" hidden role="status" aria-live="polite"></div>
+      <p class="hint">桌面可点按钮或把图片拖到画布；手机/平板点按钮选择图片或拍照。上传后会自动识别展开图类型。</p>
+    </div>
+
+    <div id="type-panel">
+      <div class="section-head">
+        <h3 class="section-title">② 选择展开图类型</h3>
         <span class="count-badge" id="type-count">64 种</span>
-      </h3>
+        <button class="mini-toggle" id="btn-toggle-types" type="button" aria-expanded="true" aria-controls="type-panel-body" title="收起展开图类型">收起</button>
+      </div>
+      <div id="type-panel-body">
 
       <div class="filter-box">
         <div class="filter-row">
@@ -79,24 +93,7 @@
       </div>
 
       <div id="type-grid"></div>
-    </div>
-
-    <div>
-      <h3 class="section-title">② 上传展开图</h3>
-      <button class="btn full" id="btn-upload">📁 选择图片 / 拍照</button>
-      <input type="file" id="file-input" accept="image/*" hidden>
-
-      <button class="btn full" id="btn-clipboard" style="margin-top:8px;">📋 读取剪贴板截图</button>
-      <div class="paste-helper" id="paste-helper">
-        <textarea id="paste-area" placeholder="长按此处粘贴截图（桌面可按 Ctrl+V）..."></textarea>
-        <p class="hint" style="margin:6px 0 0;">若浏览器未自动读取剪贴板，请长按输入框粘贴，或使用上方“选择图片”。</p>
       </div>
-
-      <div class="btn-row">
-        <button class="btn" id="btn-sample">使用示例图</button>
-        <button class="btn" id="btn-autofit">自动适应</button>
-      </div>
-      <p class="hint">桌面也可直接拖拽图片到中间画布；平板建议使用“读取剪贴板截图”或“选择图片”。</p>
     </div>
   </aside>
 
@@ -105,7 +102,7 @@
       <canvas id="align-canvas"></canvas>
       <div id="align-empty">
         <div class="big">▦</div>
-        <div>请选择图片 / 读取剪贴板 / 使用示例图</div>
+        <div>请选择或上传图片，也可使用示例图</div>
       </div>
     </div>
     <div id="three-view">
@@ -134,7 +131,7 @@
     <div class="sidebar-head">
       <div>
         <h1 style="font-size:14px;">控制面板</h1>
-        <div class="subtitle">贴图对齐 / 折叠 / 动态三轴旋转</div>
+        <div class="subtitle">自动识别 / 贴图对齐 / 折叠 / 多盒搭建</div>
       </div>
       <button class="collapse-btn" data-close="right" title="收起">✕</button>
     </div>
@@ -163,11 +160,13 @@
         <button class="btn small" id="btn-zoom-out">− 缩小</button>
         <button class="btn small" id="btn-zoom-in">+ 放大</button>
       </div>
-      <p class="hint">拖拽画布平移，<b>滚轮/双指</b>缩放（最大 100×）。方向键每次平滑旋转 <b>90°</b>。</p>
+      <p class="hint">拖拽画布平移图片；拖动网格中心圆点可移动参考网格。<b>滚轮/双指</b>缩放（最大 100×）。</p>
+      <label class="chk"><input type="checkbox" id="edge-mark-toggle" checked> 标记贴合边（1–7 同号同色）</label>
       <div class="divider"></div>
       <button class="btn primary full" id="btn-generate">③ 生成 3D 纸盒</button>
       <div class="btn-row">
         <button class="btn" id="btn-reset-align">重置对齐</button>
+        <button class="btn" id="btn-grid-center">网格居中</button>
       </div>
     </div>
 
@@ -181,6 +180,16 @@
       <div class="btn-row">
         <button class="btn" id="btn-unfold">展开 0%</button>
         <button class="btn primary" id="btn-fold">折叠 100%</button>
+      </div>
+
+      <div class="divider"></div>
+
+      <h3 class="section-title">透明显示</h3>
+      <label class="chk"><input type="checkbox" id="chk-xray"> 透视盒子内部（半透明）</label>
+      <div class="slider-row">
+        <label for="xray-opacity">不透明</label>
+        <input type="range" id="xray-opacity" min="0" max="100" step="1" value="45" disabled title="不透明度：100% 完全不透明，0% 完全透明">
+        <span class="val" id="xray-opacity-val">45%</span>
       </div>
 
       <div class="divider"></div>
@@ -218,6 +227,22 @@
       </div>
 
       <div class="divider"></div>
+
+      <h3 class="section-title">多六面体 <span class="count-badge" id="box-count">0 / 24</span></h3>
+      <p class="hint" id="box-info" style="margin:0 0 7px;">点选盒子后可拖动、吸附堆叠；拖动空白处旋转视角。</p>
+      <div class="box-grid">
+        <button class="btn small" id="btn-box-up" disabled>↑ 上移一层</button>
+        <button class="btn small" id="btn-box-down" disabled>↓ 下移一层</button>
+        <button class="btn small" id="btn-box-rot-ccw" disabled>↺ 左转 90°</button>
+        <button class="btn small" id="btn-box-rot-cw" disabled>↻ 右转 90°</button>
+        <button class="btn small" id="btn-box-copy" disabled>⧉ 复制</button>
+        <button class="btn small danger" id="btn-box-delete" disabled>🗑 删除</button>
+      </div>
+      <div class="btn-row">
+        <button class="btn full" id="btn-fit-all">⤢ 适应全部</button>
+      </div>
+
+      <div class="divider"></div>
       <div class="btn-row">
         <button class="btn" id="btn-back-align">← 重新对齐</button>
         <button class="btn" id="btn-reselect">重选展开图</button>
@@ -235,6 +260,6 @@
 }
 </script>
 
-<script type="module" src="./cube/cube.js?v=2.0.0-dev.2"></script>
+<script type="module" src="./cube/cube.js?v=2.1.0"></script>
 </body>
 </html>

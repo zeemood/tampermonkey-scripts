@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
 <title>FoxBili 六面体 · 展开图 3D 折叠</title>
-<link rel="stylesheet" href="./cube/cube.css?v=2.1.1">
+<link rel="stylesheet" href="./cube/cube.css?v=2.2.0">
 </head>
 <body>
 
@@ -131,7 +131,7 @@
     <div class="sidebar-head">
       <div>
         <h1 style="font-size:14px;">控制面板</h1>
-        <div class="subtitle">自动识别 / 贴图对齐 / 折叠 / 多盒搭建</div>
+        <div class="subtitle">自动识别 / 贴图对齐 / 折叠 / 三轴旋转</div>
       </div>
       <button class="collapse-btn" data-close="right" title="收起">✕</button>
     </div>
@@ -181,6 +181,7 @@
         <button class="btn" id="btn-unfold">展开 0%</button>
         <button class="btn primary" id="btn-fold">折叠 100%</button>
       </div>
+      <label class="chk"><input type="checkbox" id="edge-mark-toggle-3d" checked> 显示贴合边标记（1–7 同号同色）</label>
 
       <div class="divider"></div>
 
@@ -227,22 +228,6 @@
       </div>
 
       <div class="divider"></div>
-
-      <h3 class="section-title">多六面体 <span class="count-badge" id="box-count">0 / 24</span></h3>
-      <p class="hint" id="box-info" style="margin:0 0 7px;">点选盒子后可拖动、吸附堆叠；拖动空白处旋转视角。</p>
-      <div class="box-grid">
-        <button class="btn small" id="btn-box-up" disabled>↑ 上移一层</button>
-        <button class="btn small" id="btn-box-down" disabled>↓ 下移一层</button>
-        <button class="btn small" id="btn-box-rot-ccw" disabled>↺ 左转 90°</button>
-        <button class="btn small" id="btn-box-rot-cw" disabled>↻ 右转 90°</button>
-        <button class="btn small" id="btn-box-copy" disabled>⧉ 复制</button>
-        <button class="btn small danger" id="btn-box-delete" disabled>🗑 删除</button>
-      </div>
-      <div class="btn-row">
-        <button class="btn full" id="btn-fit-all">⤢ 适应全部</button>
-      </div>
-
-      <div class="divider"></div>
       <div class="btn-row">
         <button class="btn" id="btn-back-align">← 重新对齐</button>
         <button class="btn" id="btn-reselect">重选展开图</button>
@@ -260,7 +245,7 @@
 }
 </script>
 
-<script src="./cube/cube-core.js?v=2.1.1"></script>
-<script src="./cube/cube.js?v=2.1.1"></script>
+<script src="./cube/cube-core.js?v=2.2.0"></script>
+<script src="./cube/cube.js?v=2.2.0"></script>
 </body>
 </html>

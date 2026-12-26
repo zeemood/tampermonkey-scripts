@@ -228,8 +228,6 @@
   .btn:active { transform: scale(0.97); }
   .btn.primary { background: var(--accent); color: #fff; }
   .btn.primary:hover { background: #2f6bc0; }
-  .btn.danger { background: rgba(229,57,53,0.10); color: #a33131; }
-  .btn.danger:hover { background: rgba(229,57,53,0.18); }
   .btn.full { width: 100%; }
   .btn.small { padding: 7px 8px; font-size: 11px; }
   .btn-row { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 8px; }
@@ -238,11 +236,6 @@
     opacity: 0.42; cursor: not-allowed; transform: none;
   }
   .btn.primary:disabled:hover { background: var(--accent); }
-  .box-grid {
-    display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-bottom: 8px;
-  }
-  .box-grid .btn { min-width: 0; padding: 8px 4px; font-size: 11px; }
-
   .axis-panel { display: flex; flex-direction: column; gap: 7px; margin-top: 8px; }
   .axis-row {
     display: grid; grid-template-columns: 82px 1fr; gap: 6px; align-items: stretch;

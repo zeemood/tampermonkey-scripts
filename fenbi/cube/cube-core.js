@@ -627,60 +627,6 @@ function computeAlignmentFromDetection(det, ctx) {
   };
 }
 
-/* ============================================================
-   4. 多盒格点占位
-   ============================================================ */
-
-function sameId(a, b) {
-  return a !== null && a !== undefined && a === b;
-}
-
-/**
- * 指定格点是否被占用（可忽略某个盒子自身）。
- */
-function isOccupied(boxes, gx, gy, gz, ignoreId = null) {
-  for (const b of boxes) {
-    if (sameId(b.id, ignoreId)) continue;
-    if (b.gx === gx && b.gy === gy && b.gz === gz) return true;
-  }
-  return false;
-}
-
-/**
- * 在列 (gx, gz) 落位时，被拖/被放下的盒子应处的层：当前该列最高占用层 + 1（空列为 0）。
- */
-function findDropY(boxes, gx, gz, ignoreId = null) {
-  let top = -1;
-  for (const b of boxes) {
-    if (sameId(b.id, ignoreId)) continue;
-    if (b.gx === gx && b.gz === gz) top = Math.max(top, b.gy);
-  }
-  return top + 1;
-}
-
-/**
- * 新盒子/副本的默认地面落位：从 (0,0) 沿 +X 方向找第一个 y=0、z=0 的空格。
- */
-function findGroundSlot(boxes) {
-  const used = new Set();
-  for (const b of boxes) {
-    if (b.gy === 0 && b.gz === 0) used.add(b.gx);
-  }
-  let gx = 0;
-  while (used.has(gx)) gx++;
-  return { gx, gy: 0, gz: 0 };
-}
-
-/**
- * 目标格点是否可放：gy 必须是 ≥0 的整数，且没有被别的盒子占用。
- */
-function canPlace(boxes, pos, ignoreId = null) {
-  if (!pos) return false;
-  if (![pos.gx, pos.gy, pos.gz].every(Number.isFinite)) return false;
-  if (pos.gy < 0 || pos.gy !== Math.floor(pos.gy)) return false;
-  return !isOccupied(boxes, pos.gx, pos.gy, pos.gz, ignoreId);
-}
-
 const api = {
   bbox,
   normalizeCells,
@@ -694,11 +640,7 @@ const api = {
   pairGlueEdges,
   rotateCellsCW,
   detectNetFromImageData,
-  computeAlignmentFromDetection,
-  isOccupied,
-  findDropY,
-  findGroundSlot,
-  canPlace
+  computeAlignmentFromDetection
 };
 
 if (typeof module === 'object' && module.exports) module.exports = api;

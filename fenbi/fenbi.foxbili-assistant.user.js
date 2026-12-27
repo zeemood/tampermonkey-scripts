@@ -298,7 +298,6 @@
   let suppressClick = false;
   let suppressClickTimer = 0;
   let snapTimer = 0;
-  let memberReportUnsubscribe = null;
   let menuAvailabilityTimer = 0;
   let noticeLayer = null;
   let noticeReturnFocus = null;
@@ -419,11 +418,6 @@
         try { reviewKey = review.extractExerciseKey(location.href); } catch (err) { reviewKey = null; }
       }
     }
-    const scoreTools = moduleApi('examScoreTools');
-    const memberState = scoreTools && scoreTools._state ? scoreTools._state : {};
-    const memberUrl = scoreTools && typeof scoreTools.getMemberReportUrl === 'function'
-      ? scoreTools.getMemberReportUrl()
-      : null;
     const questions = hasQuestionDom();
     return {
       tiCopier: /\/ti\/exam\/(?:solution|exercise)\//.test(location.pathname),
@@ -431,8 +425,6 @@
       questions,
       focus: onFocusPracticePage() || questions,
       reviewKey,
-      memberUrl: solution ? memberUrl : null,
-      memberLoading: !!(solution && memberState.loading),
     };
   }
 
@@ -463,13 +455,6 @@
     if (action === 'review-report') {
       if (!moduleApi('reviewReport')) return unavailable('复盘报告模块未加载');
       return snapshot.reviewKey ? available : unavailable('仅在解析页可用');
-    }
-    if (action === 'member-report') {
-      if (!moduleApi('examScoreTools')) return unavailable('会员模考报告模块未加载');
-      if (!snapshot.solution) return unavailable('当前页面没有会员模考报告链接');
-      if (snapshot.memberUrl) return available;
-      if (snapshot.memberLoading) return { available: false, loading: true, reason: '正在读取会员模考报告链接…' };
-      return unavailable('当前页面没有会员模考报告链接');
     }
     if (action === 'focus-practice') {
       if (!moduleApi('focusPractice')) return unavailable('专注模式模块未加载');
@@ -1006,10 +991,6 @@
             <span class="fa-feature-name">复盘报告</span>
             <span class="fa-chevron" aria-hidden="true">›</span>
           </button>
-          <button class="fa-feature-row fa-action" type="button" data-action="member-report" data-title="打开本场会员模考报告">
-            <span class="fa-feature-name">会员模考报告</span>
-            <span class="fa-chevron" aria-hidden="true">›</span>
-          </button>
           <button class="fa-feature-row fa-action" type="button" data-action="focus-practice" data-title="打开专注模式">
             <span class="fa-feature-name">专注模式</span>
             <span class="fa-chevron" aria-hidden="true">›</span>
@@ -1081,11 +1062,6 @@
       closePanel();
       if (module && typeof module.open === 'function') module.open();
     });
-    panel.querySelector('[data-action="member-report"]').addEventListener('click', () => {
-      const module = moduleApi('examScoreTools');
-      if (!module || typeof module.openMemberReport !== 'function') return;
-      if (module.openMemberReport()) closePanel();
-    });
     panel.querySelector('[data-action="focus-practice"]').addEventListener('click', () => {
       const module = moduleApi('focusPractice');
       closePanel();
@@ -1105,10 +1081,6 @@
     root.appendChild(panel);
     if (availableUpdateVersion) setAvailableUpdate(availableUpdateVersion);
     startMenuAvailabilityWatch();
-    const scoreTools = moduleApi('examScoreTools');
-    if (scoreTools && typeof scoreTools.subscribe === 'function') {
-      memberReportUnsubscribe = scoreTools.subscribe(updateMenuAvailability);
-    }
     layoutPanel();
     void panel.offsetWidth;
     panel.classList.add('open');
@@ -1120,10 +1092,6 @@
   function closePanel() {
     if (!panelOpen) return;
     panelOpen = false;
-    if (memberReportUnsubscribe) {
-      memberReportUnsubscribe();
-      memberReportUnsubscribe = null;
-    }
     stopMenuAvailabilityWatch();
     const oldPanel = panel;
     panel = null;

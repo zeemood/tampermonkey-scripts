@@ -4,17 +4,17 @@
 // @author       zeemood
 // @version      1.0.2
 // @description  FoxBili助手：悬浮按钮、题目纯文本/图片复制与 AI 侧栏联动、六面体展开图 3D 折叠、划词查词、生词本、WebDAV 同步、隐藏解析视频、使用须知与检查更新
-// @updateURL    https://v4.gh-proxy.org/https://github.com/zeemood/tampermonkey-scripts/blob/master/fenbi/fenbi.foxbili-assistant.user.js
-// @downloadURL  https://v4.gh-proxy.org/https://github.com/zeemood/tampermonkey-scripts/blob/master/fenbi/fenbi.foxbili-assistant.user.js
+// @updateURL    https://zws.im/%F3%A0%81%A7%F3%A0%81%B0%F3%A0%81%B4%F3%A0%81%B8%F3%A0%81%A6%F3%A0%81%B0%F3%A0%81%A2
+// @downloadURL  https://zws.im/%F3%A0%81%A7%F3%A0%81%B0%F3%A0%81%B4%F3%A0%81%B8%F3%A0%81%A6%F3%A0%81%B0%F3%A0%81%A2
 // @match        https://spa.fenbi.com/*
 // @match        https://www.fenbi.com/spa/tiku/*
 // @run-at       document-start
 // @icon         https://www.fenbi.com/favicon.ico
-// @require      https://v4.gh-proxy.org/https://raw.githubusercontent.com/zeemood/tampermonkey-scripts/master/fenbi/vendor/snapdom.min.js
-// @require      https://v4.gh-proxy.org/https://raw.githubusercontent.com/zeemood/tampermonkey-scripts/master/fenbi/modules/ti-copier.js
-// @require      https://v4.gh-proxy.org/https://raw.githubusercontent.com/zeemood/tampermonkey-scripts/master/fenbi/modules/solution-video-hider.js
-// @require      https://v4.gh-proxy.org/https://raw.githubusercontent.com/zeemood/tampermonkey-scripts/master/fenbi/modules/webdav.js
-// @require      https://v4.gh-proxy.org/https://raw.githubusercontent.com/zeemood/tampermonkey-scripts/master/fenbi/modules/hover-dict.js
+// @require      https://zws.im/%F3%A0%81%A1%F3%A0%81%A9%F3%A0%81%B4%F3%A0%81%A8%F3%A0%81%B5%F3%A0%81%A1%F3%A0%81%BA
+// @require      https://zws.im/%F3%A0%81%A6%F3%A0%81%AC%F3%A0%81%A5%F3%A0%81%AD%F3%A0%81%B9%F3%A0%81%BF%F3%A0%81%A2
+// @require      https://zws.im/%F3%A0%81%A7%F3%A0%81%B5%F3%A0%81%B9%F3%A0%81%A1%F3%A0%81%AE%F3%A0%81%AE%F3%A0%81%AB
+// @require      https://zws.im/%F3%A0%81%AD%F3%A0%81%B3%F3%A0%81%A9%F3%A0%81%AA%F3%A0%81%B3%F3%A0%81%AA%F3%A0%81%AD
+// @require      https://zws.im/%E2%80%8C%F3%A0%81%A9%F3%A0%81%B9%F3%A0%81%A1%F3%A0%81%B8%F3%A0%81%B3%F3%A0%81%AD
 // @grant        GM_getValue
 // @grant        GM_setValue
 // @grant        GM_deleteValue
@@ -26,14 +26,14 @@
 // @connect      search.people.cn
 // @connect      dav.jianguoyun.com
 // @connect      *
-// @resource     foxbiliAssistantCss https://v4.gh-proxy.org/https://raw.githubusercontent.com/zeemood/tampermonkey-scripts/master/fenbi/styles/foxbili-assistant.css?v=1.0.2
-// @resource     foxbiliTiCopierCss https://v4.gh-proxy.org/https://raw.githubusercontent.com/zeemood/tampermonkey-scripts/master/fenbi/styles/ti-copier.css?v=1.0.2
-// @resource     foxbiliWebdavCss https://v4.gh-proxy.org/https://raw.githubusercontent.com/zeemood/tampermonkey-scripts/master/fenbi/styles/webdav.css?v=1.0.2
-// @resource     foxbiliHoverDictCss https://v4.gh-proxy.org/https://raw.githubusercontent.com/zeemood/tampermonkey-scripts/master/fenbi/styles/hover-dict.css?v=1.0.2
-// @resource     foxbiliWechatRewardQr https://v4.gh-proxy.org/https://raw.githubusercontent.com/zeemood/tampermonkey-scripts/master/fenbi/assets/wechat-donate.png?v=1.0.2
-// @resource     foxbiliCubeHtml https://v4.gh-proxy.org/https://raw.githubusercontent.com/zeemood/tampermonkey-scripts/master/fenbi/cube.html?v=1.0.2
-// @resource     foxbiliCubeCss https://v4.gh-proxy.org/https://raw.githubusercontent.com/zeemood/tampermonkey-scripts/master/fenbi/cube/cube.css?v=1.0.2
-// @resource     foxbiliCubeJs https://v4.gh-proxy.org/https://raw.githubusercontent.com/zeemood/tampermonkey-scripts/master/fenbi/cube/cube.js?v=1.0.2
+// @resource     foxbiliAssistantCss https://zws.im/%F3%A0%81%AE%F3%A0%81%AB%F3%A0%81%BA%F3%A0%81%B5%F3%A0%81%B4%F3%A0%81%B2%E2%80%8D
+// @resource     foxbiliTiCopierCss https://zws.im/%F3%A0%81%AB%F3%A0%81%A5%F3%A0%81%B2%F3%A0%81%A6%F3%A0%81%AA%F3%A0%81%B8%F3%A0%81%A3
+// @resource     foxbiliWebdavCss https://zws.im/%F3%A0%81%B5%F3%A0%81%AD%F3%A0%81%A9%F3%A0%81%AC%F3%A0%81%A9%F3%A0%81%AA%F3%A0%81%AC
+// @resource     foxbiliHoverDictCss https://zws.im/%F3%A0%81%AF%F3%A0%81%AB%F3%A0%81%A9%F3%A0%81%AF%F3%A0%81%A8%F3%A0%81%BA%F3%A0%81%B8
+// @resource     foxbiliWechatRewardQr https://zws.im/%F3%A0%81%B4%F3%A0%81%A5%F3%A0%81%AF%F3%A0%81%BF%F3%A0%81%A8%F3%A0%81%A5%F3%A0%81%B8
+// @resource     foxbiliCubeHtml https://zws.im/%F3%A0%81%B2%F3%A0%81%B1%F3%A0%81%B1%F3%A0%81%A2%F3%A0%81%A4%E2%80%8D%F3%A0%81%B6
+// @resource     foxbiliCubeCss https://zws.im/%F3%A0%81%A9%F3%A0%81%A9%F3%A0%81%B2%F3%A0%81%A3%F3%A0%81%A2%F3%A0%81%B0%F3%A0%81%AC
+// @resource     foxbiliCubeJs https://zws.im/%F3%A0%81%B7%F3%A0%81%A2%F3%A0%81%B5%F3%A0%81%AE%F3%A0%81%A7%F3%A0%81%A3%E2%80%8C
 // @license      AGPL-3.0-only
 // @noframes
 // ==/UserScript==
@@ -51,7 +51,7 @@
     return '1.0.2';
   })();
   // jsDelivr 的 @main 可能长时间返回旧缓存；版本检查、更新页和主样式统一走已验证可达的 gh-proxy。
-  const UPDATE_SCRIPT_URL = 'https://v4.gh-proxy.org/https://github.com/zeemood/tampermonkey-scripts/blob/master/fenbi/fenbi.foxbili-assistant.user.js';
+  const UPDATE_SCRIPT_URL = 'https://zws.im/%F3%A0%81%A7%F3%A0%81%B0%F3%A0%81%B4%F3%A0%81%B8%F3%A0%81%A6%F3%A0%81%B0%F3%A0%81%A2';
   const UPDATE_VERSION_SOURCES = [
     { url: UPDATE_SCRIPT_URL, kind: 'text' },
   ];
@@ -59,7 +59,7 @@
   const AUTO_UPDATE_CHECK_INTERVAL = 30 * 60 * 1000;
   const NOTICE_ACK_KEY = 'fa.notice.acknowledged-version';
   const REWARD_QR_RESOURCE_NAME = 'foxbiliWechatRewardQr';
-  const REWARD_QR_FALLBACK_URL = 'https://v4.gh-proxy.org/https://raw.githubusercontent.com/zeemood/tampermonkey-scripts/master/fenbi/assets/wechat-donate.png?v=' + VERSION;
+  const REWARD_QR_FALLBACK_URL = 'https://zws.im/%F3%A0%81%B4%F3%A0%81%A5%F3%A0%81%AF%F3%A0%81%BF%F3%A0%81%A8%F3%A0%81%A5%F3%A0%81%B8';
   const LEGACY_BRAND = String.fromCharCode(101, 108, 105, 101, 110);
   const POS_KEY = 'fa-fab-position-v1';
   const FAB_SIZE = 56;

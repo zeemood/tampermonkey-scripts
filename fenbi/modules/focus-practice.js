@@ -2173,7 +2173,7 @@
     layer.canvas.width = Math.max(1, Math.round(width * dpr));
     layer.canvas.height = Math.max(1, Math.round(height * dpr));
     if (!layer.ctx && layer.canvas.getContext) {
-      try { layer.ctx = layer.canvas.getContext('2d', { alpha:true, desynchronized:true }); } catch (err) { /* 兼容旧内核 */ }
+      try { layer.ctx = layer.canvas.getContext('2d', { alpha:true, desynchronized:false }); } catch (err) { /* 兼容旧内核 */ }
       if (!layer.ctx) layer.ctx = layer.canvas.getContext('2d');
     }
     layer.needsResize = false;

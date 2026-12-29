@@ -1110,7 +1110,7 @@
   function readHiddenMenu() {
     try {
       const value = GM_getValue(HIDDEN_MENU_KEY, []);
-      return new Set(Array.isArray(value) ? value.filter(id => typeof id === 'string') : []);
+      return new Set(Array.isArray(value) && value.every(id => typeof id === 'string') ? value : []);
     } catch { return new Set(); }
   }
 

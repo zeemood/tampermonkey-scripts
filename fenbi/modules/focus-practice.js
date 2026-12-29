@@ -341,6 +341,7 @@
     return {
       num: clean(pick(root, ['.title-index', '.ti-index'])?.textContent || '') || String(index + 1),
       qkey: root.getAttribute('data-question-key') || '',
+      originalStatus: globalThis.__FoxBiliAssistantModules?.questionSelector?.originalStatus?.(root) || 'unknown',
       sourceIndex: index,
       root,
       multiple,
@@ -391,6 +392,7 @@
       });
       const review = isSolutionPage() && active.review ? {
         on: !!active.review.on,
+        range: active.review.range,
         entries: active.questions.map((q, index) => {
           const entry = active.review.entries[index] || {};
           const picks = normalizeReviewPicks(q, entry.picks);
@@ -496,6 +498,11 @@
       if (expected) return mine === expected ? 'ok' : 'bad';
       return 'done';
     }
+    if (isSolutionPage()) {
+      if (q.originalStatus === 'correct') return 'ok';
+      if (q.originalStatus === 'wrong') return 'bad';
+      if (q.originalStatus === 'unanswered') return 'todo';
+    }
     if (picked.length || your) {
       if (answer) return (your || lettersOf(q, picked).toUpperCase()) === answer ? 'ok' : 'bad';
       return 'done';
@@ -506,8 +513,8 @@
 
   function answeredCount() {
     if (!active) return 0;
-    return active.questions.filter((q, index) => (
-      answerStatus(viewQuestion(q, index), index) !== 'todo'
+    return reviewIndexes().filter(index => (
+      answerStatus(viewQuestion(active.questions[index], index), index) !== 'todo'
     )).length;
   }
 
@@ -599,11 +606,23 @@
 
   // 草稿纸按题目隔离；题号、题型或页面顺序变化时，优先使用粉笔稳定的题目键。
   function paperId() {
+    const exam = location.pathname.match(/^\/ti\/exam\/(?:exercise|solution)\/([^/]+)/);
+    if (exam) return hashString([location.host, 'exam', exam[1]].join('|'));
     return hashString([location.host, location.pathname, location.search].join('|'));
   }
 
-  function paperDraftKey() {
-    return DRAFT_PREFIX + paperId() + ':paper';
+  function legacyPaperIds() {
+    const paths = ['exercise','solution'].map(mode => location.pathname.replace(/^\/ti\/exam\/(exercise|solution)\//, '/ti/exam/' + mode + '/'));
+    const searches = [location.search, ''];
+    if (/^\/ti\/exam\/(exercise|solution)\//.test(location.pathname)) {
+      const params = new URLSearchParams(location.search);
+      const pair = new URLSearchParams();
+      for (const k of ['routecs', 'examcatid']) if (params.has(k)) pair.set(k, params.get(k));
+      if (pair.toString()) searches.push('?' + pair);
+      // 旧行测练习链接的固定参数，解析页跳转时可能已丢失。
+      searches.push('?routecs=xingce&examcatid=1000343');
+    }
+    return [...new Set(paths.flatMap(path => searches.map(search => hashString([location.host,path,search].join('|')))))];
   }
 
   function questionDraftKey(q) {
@@ -611,7 +630,8 @@
     const identity = q.qkey
       ? 'key|' + q.qkey
       : 'content|' + [q.num, q.stem, q.options.map((option) => option.key + ':' + option.text).join('|')].join('|');
-    return DRAFT_PREFIX + paperId() + ':question:' + hashString(identity);
+    const paper = active?.paper || paperId();
+    return DRAFT_PREFIX + paper + (active?.draftNamespace || '') + ':question:' + hashString(identity);
   }
 
   // 材料的折叠状态仍按材料内容单独记忆。
@@ -715,6 +735,7 @@
       const width = Number(stroke.width);
       out.push({
         type: stroke.type,
+        anchor: Number.isFinite(stroke.anchor) ? stroke.anchor : undefined,
         color: /^#[0-9a-f]{6}$/i.test(String(stroke.color)) ? String(stroke.color) : DRAFT_COLORS[0][0],
         width: Number.isFinite(width) ? Math.min(64, Math.max(0.5, width)) : DRAFT_SIZES[1][2],
         pts,
@@ -726,29 +747,180 @@
   // 旧版把整场练习画在同一张纸上。升级后只把这幅画迁到本次首先打开的那道题，绝不复刻到所有题。
   function migrateSharedPaperDraft(key) {
     try {
-      const marker = DRAFT_PREFIX + paperId() + ':question-migrated';
-      if (localStorage.getItem(marker) !== null) return;
-      localStorage.setItem(marker, '1');
+      if (key.includes(':account:')) return;
       if (localStorage.getItem(key) !== null) return;
-      const raw = JSON.parse(localStorage.getItem(paperDraftKey()) || 'null');
-      const strokes = sanitizeDraftRecord(raw);
-      if (!strokes.length) return;
-      localStorage.setItem(key, JSON.stringify({ v: 3, strokes, updatedAt: Date.now() }));
+      const ids = legacyPaperIds();
+      const suffix = key.slice(key.indexOf(':question:'));
+      for (const id of ids) {
+        const old = localStorage.getItem(DRAFT_PREFIX + id + suffix);
+        if (!old) continue;
+        try {
+          const raw = JSON.parse(old);
+          if (!Array.isArray(raw?.strokes)) continue;
+          localStorage.setItem(key, JSON.stringify({v:3, strokes:sanitizeDraftRecord(raw), updatedAt:raw.updatedAt}));
+          return;
+        } catch (err) { /* 尝试下一条旧记录 */ }
+      }
+      for (const id of ids) {
+        const marker = DRAFT_PREFIX + id + ':question-migrated';
+        if (localStorage.getItem(marker) !== null) continue;
+        const strokes = sanitizeDraftRecord(JSON.parse(localStorage.getItem(DRAFT_PREFIX + id + ':paper') || 'null'));
+        if (!strokes.length) continue;
+        localStorage.setItem(key, JSON.stringify({v:3, strokes, updatedAt:Date.now()}));
+        localStorage.setItem(marker, '1');
+        return;
+      }
     } catch (err) { /* 旧草稿损坏或存储不可用时，按空白草稿开始 */ }
+  }
+
+  function draftRevision(data) {
+    return data ? data.rev || 'legacy:' + hashString(JSON.stringify(data)) : null;
   }
 
   function getDraftRecord(key) {
     let record = active.draftCache.get(key);
     if (record) return record;
     migrateSharedPaperDraft(key);
-    let strokes = [];
+    let strokes = [], revision = null;
     try {
-      const raw = localStorage.getItem(key);
-      if (raw) strokes = sanitizeDraftRecord(JSON.parse(raw));
+      const data = JSON.parse(localStorage.getItem(key));
+      revision = draftRevision(data);
+      if (data) strokes = sanitizeDraftRecord(data);
     } catch (err) { strokes = []; }
-    record = { strokes, at: strokes.length };
+    record = { strokes, at: strokes.length, revision };
     active.draftCache.set(key, record);
     return record;
+  }
+
+  function draftOwner(config) {
+    return config?.draftSync && config.url && config.username
+      ? hashString(JSON.stringify([config.url, config.directory, config.username])) : '';
+  }
+
+  function bindDraftAccount(session, config) {
+    session.draftOwner = draftOwner(config);
+    const prefix = DRAFT_PREFIX + session.paper;
+    // 首次启用沿用原本地记录。切换账号后使用独立空间，关闭同步仍能离线访问。
+    try {
+      const first = localStorage.getItem(prefix + ':first-owner');
+      const owner = session.draftOwner || (first && draftOwner({...config, draftSync:true})) || localStorage.getItem(prefix + ':last-owner');
+      if (owner && !first) localStorage.setItem(prefix + ':first-owner', owner);
+      if (owner) localStorage.setItem(prefix + ':last-owner', owner);
+      session.draftNamespace = first && owner !== first ? ':account:' + owner : '';
+    } catch (err) {
+      session.draftOwner = '';
+      session.syncMessage = '本地存储不可用，暂停同步';
+    }
+  }
+
+  function queueDraftSync(delay = 2500) {
+    if (!active?.draftOwner) return;
+    clearTimeout(active.syncTimer);
+    active.syncTimer = setTimeout(syncDraftPaper, delay);
+  }
+
+  function cloudStrokes(record) {
+    const strokes = sanitizeDraftRecord(record);
+    // 清空前的撤销历史只留在本机。
+    return strokes.slice(strokes.map(s => s.type).lastIndexOf('clear') + 1);
+  }
+
+  async function syncDraftPaper() {
+    const session = active;
+    const dav = globalThis.__FoxBiliAssistantModules?.webdav;
+    if (!session || !dav) return;
+    const cfg = dav.getConfig(true);
+    const owner = draftOwner(cfg);
+    if (!owner || owner !== session.draftOwner) return;
+    const paper = session.paper;
+    const isCurrent = () => active === session && paper === paperId() && owner === draftOwner(dav.getConfig(true));
+    if (!isCurrent()) return;
+    if (session.syncing || session.draftPointer || session.draftDirty.size) return queueDraftSync();
+    session.syncing = true;
+    const file = `focus-${owner}-${paper}.json`;
+    try {
+      for (let attempt = 0; attempt < 2; attempt++) {
+        const res = await dav.readFile(cfg, file);
+        if (!isCurrent()) return;
+        if (session.draftPointer || session.draftDirty.size) return queueDraftSync();
+        const doc = res.exists ? JSON.parse(res.text) : {v:1, paper, questions:{}};
+        if (doc?.v !== 1 || doc.paper !== paper || !doc.questions || typeof doc.questions !== 'object' || Array.isArray(doc.questions)) throw Error();
+        const pending = new Map();
+        let conflict = false;
+        for (const q of session.questions) {
+          const key = questionDraftKey(q);
+          const cached = session.draftCache.get(key);
+          if (cached?.conflictKey) continue;
+          const id = key.split(':').pop();
+          const remote = doc.questions[id];
+          if (remote !== undefined && (!remote || typeof remote.rev !== 'string' || !/^[\w-]{1,80}$/.test(remote.rev) || !Array.isArray(remote.strokes) || sanitizeDraftRecord(remote).length !== remote.strokes.length)) throw Error();
+          migrateSharedPaperDraft(key);
+          const text = localStorage.getItem(key);
+          if (!text && !remote) continue;
+          const local = text ? JSON.parse(text) : null;
+          if (local && (!Array.isArray(local.strokes) || (local.owner && local.owner !== owner))) continue;
+          if (local && !local.owner) {
+            const revision = draftRevision(local);
+            local.owner = owner;
+            local.rev = crypto.randomUUID();
+            localStorage.setItem(key, JSON.stringify(local));
+            if (cached?.revision === revision) cached.revision = local.rev;
+          }
+          if (remote && local?.upload === remote.rev) {
+            local.base = remote.rev;
+            delete local.upload;
+            localStorage.setItem(key, JSON.stringify(local));
+          }
+          if (remote && (!local || (local.rev === local.base && remote.rev !== local.rev))) {
+            const strokes = cloudStrokes(remote);
+            localStorage.setItem(key, JSON.stringify({v:3, owner, rev:remote.rev, base:remote.rev, strokes, updatedAt:Date.now()}));
+            const record = session.draftCache.get(key);
+            if (record) {
+              Object.assign(record, { strokes, at:strokes.length, revision:remote.rev });
+              session.draftLayers.filter(layer => layer.key === key).forEach(replayDraftLayer);
+            }
+          } else if (remote && remote.rev === local.rev) {
+            if (local.base !== local.rev) localStorage.setItem(key, JSON.stringify({...local, base:local.rev}));
+          } else if (remote && remote.rev !== local.base) {
+            localStorage.setItem(`${key}:conflict:${owner}:${remote.rev}`, JSON.stringify(remote));
+            conflict = true;
+          } else {
+            doc.questions[id] = {rev:local.rev, strokes:cloudStrokes(local)};
+            pending.set(key, local.rev);
+          }
+        }
+        session.syncMessage = conflict ? '草稿冲突：已保留本地和远端副本' : '';
+        if (!pending.size) return;
+        if (res.exists && (!res.etag || /^W\//i.test(res.etag))) throw Error();
+        // 持久化正在上传的版本；请求返回前继续写、关闭或断网也能识别自己的上一版。
+        for (const [key, rev] of pending) {
+          const current = JSON.parse(localStorage.getItem(key));
+          if (current?.rev !== rev || current.owner !== owner) return queueDraftSync();
+          localStorage.setItem(key, JSON.stringify({...current, upload:rev}));
+        }
+        const result = await dav.writeFile(cfg, file, JSON.stringify(doc), {exists:res.exists, etag:res.etag, isCurrent});
+        if (!isCurrent()) return;
+        if (result.status === 412 && !attempt) continue;
+        if (!result.ok) throw Error();
+        for (const [key, rev] of pending) {
+          const latest = JSON.parse(localStorage.getItem(key));
+          if (latest?.owner === owner && latest.upload === rev) {
+            delete latest.upload;
+            localStorage.setItem(key, JSON.stringify({...latest, base:rev}));
+            if (latest.rev !== rev) queueDraftSync();
+          }
+        }
+        return;
+      }
+    } catch (err) {
+      if (isCurrent()) {
+        session.syncMessage = '草稿同步待重试';
+        queueDraftSync(60000);
+      }
+    } finally {
+      session.syncing = false;
+      if (active === session && !session.draftPointer && session.status === 'ready') syncDraftControls();
+    }
   }
 
   function persistDraftRecord(key) {
@@ -759,10 +931,33 @@
     const visible = record.strokes.slice(0, record.at);
     try {
       // v3：横坐标按画纸宽度取比例、纵坐标取画纸内像素；每道题独立保存。
-      localStorage.setItem(key, JSON.stringify({ v: 3, strokes: visible, updatedAt: Date.now() }));
-      active.draftSaveError = false;
+      const previous = JSON.parse(localStorage.getItem(key) || 'null');
+      const owner = previous?.owner || active.draftOwner;
+      const rev = crypto.randomUUID();
+      const data = { v:3, strokes:visible, updatedAt:Date.now(), rev };
+      // 另一标签已保存：旧画布不能借用新版本的同步基线。
+      if (record.conflictKey || record.revision !== draftRevision(previous)) {
+        record.conflictKey ||= `${key}:conflict:local:${rev}`;
+        localStorage.setItem(record.conflictKey, JSON.stringify(data));
+        active.localConflict = '其他标签已修改草稿，本页笔迹另存为本地副本';
+      } else {
+        if (owner) Object.assign(data, {owner, base:previous?.base, upload:previous?.upload});
+        localStorage.setItem(key, JSON.stringify(data));
+        record.revision = rev;
+        queueDraftSync();
+      }
+      active.draftDirty.delete(key);
+      active.failedDraftKeys?.delete(key);
+      active.draftSaveError = !!active.failedDraftKeys?.size;
     } catch (err) {
+      active.draftDirty.add(key);
+      (active.failedDraftKeys ||= new Set()).add(key);
       active.draftSaveError = true;
+      const session = active;
+      clearTimeout(session.draftSaveTimers.get(key));
+      session.draftSaveTimers.set(key, setTimeout(() => {
+        if (session === active) scheduleDraftSave({key});
+      }, 30000));
     }
     syncDraftControls();
   }
@@ -772,7 +967,6 @@
     active.draftSaveTimers.forEach((timer) => clearTimeout(timer));
     active.draftSaveTimers.clear();
     const keys = Array.from(active.draftDirty);
-    active.draftDirty.clear();
     keys.forEach(persistDraftRecord);
   }
 
@@ -784,16 +978,18 @@
 
   function scheduleDraftSave(layer) {
     if (!active || !layer) return;
-    const old = active.draftSaveTimers.get(layer.key);
+    const {key} = layer;
+    const current = active;
+    const old = active.draftSaveTimers.get(key);
     if (old) clearTimeout(old);
-    active.draftDirty.add(layer.key);
-    const timer = setTimeout(() => {
-      if (!active) return;
-      active.draftSaveTimers.delete(layer.key);
-      persistDraftRecord(layer.key);
-      active.draftDirty.delete(layer.key);
-    }, DRAFT_SAVE_DELAY);
-    active.draftSaveTimers.set(layer.key, timer);
+    active.draftDirty.add(key);
+    const save = () => {
+      if (active !== current) return;
+      if (active.draftPointer) return scheduleDraftSave({ key });
+      active.draftSaveTimers.delete(key);
+      persistDraftRecord(key);
+    };
+    active.draftSaveTimers.set(key, setTimeout(save, DRAFT_SAVE_DELAY));
   }
 
   function draftTarget() {
@@ -814,14 +1010,13 @@
     active.root.querySelectorAll('[data-efp-eraser-cursor].on').forEach((cursor) => cursor.classList.remove('on'));
   }
 
-  function moveEraserCursor(layer, event) {
+  function moveEraserCursor(layer, event, rect) {
     if (!active || !active.draftErasing || !active.draftOpen) return;
     const cursor = layer && layer.eraserCursor;
     if (!cursor) return;
-    const p = draftPoint(layer, event);
+    const p = draftPoint(layer, event, rect);
     if (!p) return;
-    cursor.style.left = (p[0] * layer.width).toFixed(1) + 'px';
-    cursor.style.top = p[1].toFixed(1) + 'px';
+    cursor.style.transform = `translate3d(${p[0] * layer.width}px,${p[1]}px,0) translate(-50%,-50%)`;
     cursor.classList.add('on');
   }
 
@@ -924,7 +1119,7 @@
     });
     if (!erasing || !active.draftOpen) hideEraserCursor();
     const status = root.querySelector('[data-efp-draft-status]');
-    if (status) status.textContent = active.draftSaveError ? '草稿保存失败：本地空间不足' : '';
+    if (status) status.textContent = active.draftSaveError ? '草稿保存失败：本地空间不足' : active.localConflict || active.syncMessage || '';
   }
 
   function commitDraftTarget(target) {
@@ -1277,35 +1472,80 @@
     refreshQuestionState(qi);
   }
 
+  function reviewIndexes(range = reviewActive() ? active.review.range : []) {
+    return active.questions.map((_, i) => i).filter(i => !range?.length || range.includes(active.questions[i].originalStatus));
+  }
+
+  function adjacent(step) {
+    const indexes = reviewIndexes();
+    return indexes[indexes.indexOf(active.idx) + step];
+  }
+
+  function chooseReviewRange() {
+    if (active.draftPointer || active.root.querySelector('.efp-range')) return;
+    const dialog = document.createElement('dialog');
+    dialog.className = 'efp-range';
+    dialog.setAttribute('aria-label', '复盘重做范围');
+    dialog.innerHTML = '<strong>复盘重做</strong>' + ['wrong','unanswered'].map(key =>
+      '<label><input type="checkbox" value="' + key + '"' + (active.review.range?.includes(key) ? ' checked' : '') + '>' +
+      (key === 'wrong' ? '错题' : '未做题') + ' · ' + reviewIndexes([key]).length + ' 题</label>').join('') +
+      '<small>按原始交卷结果筛选，不勾选则重做全部</small><p></p><button type="button">取消</button>' +
+      '<button type="button" class="efp-range-start">' + (reviewActive() ? '应用范围' : '开始重做') + '</button>';
+    const start = dialog.querySelector('.efp-range-start');
+    const values = () => Array.from(dialog.querySelectorAll(':checked'), input => input.value);
+    dialog.onchange = () => {
+      const count = reviewIndexes(values()).length;
+      start.disabled = !count;
+      dialog.querySelector('p').textContent = count ? '本次重做：' + count + ' / ' + active.questions.length + ' 题' : '没有符合条件的题目';
+    };
+    dialog.onchange();
+    dialog.onclose = () => dialog.remove();
+    dialog.querySelector('button').onclick = () => dialog.close();
+    start.onclick = () => {
+      const indexes = reviewIndexes(values());
+      if (!indexes.length) return;
+      active.review.range = values();
+      active.review.on = true;
+      if (!indexes.includes(active.idx)) active.idx = indexes[0];
+      dialog.close();
+      saveSession();
+      render();
+    };
+    active.root.appendChild(dialog);
+    dialog.showModal();
+  }
+
   function toggleReview() {
     if (!active || !active.ready || !isSolutionPage()) return;
     if (!active.review) {
       active.review = { on: false, entries: active.questions.map(emptyReviewEntry) };
     }
-    active.review.on = !active.review.on;
+    if (!active.review.on) return chooseReviewRange();
+    active.review.on = false;
     saveSession();
     render();
-    notice(active.review.on
-      ? '已开启复盘重做：已遮住判分结果，作答后逐题显示'
-      : '已退出复盘，恢复原页判分结果');
+    notice('已退出复盘，恢复原页判分结果');
   }
 
   function resetReview() {
     if (!active || !active.ready || !reviewActive()) return;
-    active.review.entries = active.questions.map(emptyReviewEntry);
+    reviewIndexes().forEach(i => { active.review.entries[i] = emptyReviewEntry(); });
     saveSession();
     render();
     notice('已清空复盘作答，重新开始');
   }
 
   function findNativeSubmit() {
-    const nodes = document.querySelectorAll('button, a, [role="button"], input[type="button"], input[type="submit"]');
+    const nodes = [
+      ...document.querySelectorAll('app-nav-header .submit-btn, .header-right .submit-btn'),
+      ...document.querySelectorAll('button, a, [role="button"], input[type="button"], input[type="submit"]'),
+    ];
     for (let i = 0; i < nodes.length; i++) {
       const el = nodes[i];
       if (!el.isConnected || el.disabled || el.getAttribute('aria-disabled') === 'true') continue;
-      if (el.closest('#' + HOST_ID)) continue;
+      if (el.closest('#' + HOST_ID + ', dialog, [role="dialog"], [aria-modal="true"], [hidden], [inert]')) continue;
       const text = el.tagName === 'INPUT' ? el.value : (el.innerText || el.textContent || '');
-      if (!/^(交卷|提交试卷|确认交卷)$/.test(clean(text))) continue;
+      if (!/^(交卷|提交试卷)$/.test(clean(text))) continue;
       const style = window.getComputedStyle(el);
       if (style.display === 'none' || style.visibility === 'hidden' || style.pointerEvents === 'none') continue;
       const rect = el.getBoundingClientRect();
@@ -1325,11 +1565,12 @@
       notice('未找到原页交卷按钮，请退出专注模式后交卷');
       return;
     }
+    const exerciseUrl = location.href;
     close();
-    // 关闭遮罩后点击粉笔原生交卷，让原页负责确认弹窗与提交。
+    // 关闭后重新检查原页入口，不能点击旧题或确认弹窗。
     setTimeout(() => {
-      if (isOpen()) return;
-      const native = findNativeSubmit() || target;
+      if (isOpen() || location.href !== exerciseUrl) return;
+      const native = findNativeSubmit();
       if (native && native.isConnected && !native.disabled) {
         native.click();
         return;
@@ -1382,7 +1623,7 @@
 
   function gotoQuestion(index, keepBoardScroll) {
     if (!active || !active.ready) return;
-    if (!(index >= 0 && index < active.questions.length)) return;
+    if (!reviewIndexes().includes(index)) return;
     if (index === active.idx) {
       setJumpError('');
       if (keepBoardScroll) scrollBoardToCurrent(true);
@@ -1494,8 +1735,10 @@
 
   function nextUnanswered() {
     if (!active || !active.ready || !active.questions.length) return;
-    for (let step = 1; step <= active.questions.length; step++) {
-      const index = (active.idx + step) % active.questions.length;
+    const indexes = reviewIndexes();
+    const pos = indexes.indexOf(active.idx);
+    for (let step = 1; step <= indexes.length; step++) {
+      const index = indexes[(pos + step) % indexes.length];
       const q = viewQuestion(active.questions[index], index);
       if (answerStatus(q, index) === 'todo') {
         if (index === active.idx) return;
@@ -1521,6 +1764,7 @@
     let statusLabel = '已作答';
     if (status === 'ok') { statusClass = 'ok'; statusLabel = '回答正确'; }
     else if (status === 'bad') { statusClass = 'bad'; statusLabel = '回答错误'; }
+    else if (status === 'todo' && q.originalStatus === 'unanswered') { statusClass = 'neutral'; statusLabel = '未作答'; }
     else if (!yourKeys && answerKeys) { statusClass = 'neutral'; statusLabel = '参考答案'; }
     return (
       '<section class="efp-result">' +
@@ -1645,8 +1889,8 @@
         '</button>'
       );
     }).join('');
-    const atStart = active.idx <= 0;
-    const atEnd = active.idx >= active.questions.length - 1;
+    const atStart = adjacent(-1) == null;
+    const atEnd = adjacent(1) == null;
     const submit = renderReviewSubmit(q, active.idx, 'efp-lbox-submit');
     return (
       '<div class="efp-lbox' + (submit ? ' has-submit' : '') + '" data-efp-lbox role="group" aria-label="第 ' + esc(q.num) + ' 题快速选项">' +
@@ -1824,8 +2068,8 @@
             '<span class="efp-clear-confirm">' + draftIcon('question') + '</span>' +
           '</button>' +
         '</div>' +
-        '<div class="efp-draft-status" data-efp-draft-status role="status" aria-live="polite"></div>' +
-      '</div>'
+      '</div>' +
+      '<div class="efp-draft-status" data-efp-draft-status role="status" aria-live="polite"></div>'
     );
   }
 
@@ -1837,7 +2081,7 @@
     }
   }
 
-  function paintDraftStroke(layer, stroke) {
+  function paintDraftStroke(layer, stroke, start = 0) {
     const ctx = layer.ctx;
     if (!ctx || !stroke) return;
     if (stroke.type === 'clear') {
@@ -1850,7 +2094,8 @@
     const pts = stroke.pts;
     if (!pts || !pts.length) return;
     ctx.save();
-    ctx.setTransform(layer.dpr, 0, 0, layer.dpr, 0, 0);
+    const dy = Number.isFinite(stroke.anchor) ? layer.anchor - stroke.anchor : 0;
+    ctx.setTransform(layer.dpr, 0, 0, layer.dpr, 0, dy * layer.dpr);
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
     ctx.lineWidth = stroke.width;
@@ -1863,8 +2108,8 @@
       ctx.fill();
     } else {
       ctx.beginPath();
-      ctx.moveTo(pts[0][0] * layer.width, pts[0][1]);
-      for (let i = 1; i < pts.length; i++) {
+      ctx.moveTo(pts[start][0] * layer.width, pts[start][1]);
+      for (let i = start + 1; i < pts.length; i++) {
         ctx.lineTo(pts[i][0] * layer.width, pts[i][1]);
       }
       ctx.stroke();
@@ -1884,36 +2129,6 @@
     for (let i = 0; i < record.at && i < record.strokes.length; i++) {
       paintDraftStroke(layer, record.strokes[i]);
     }
-  }
-
-  function paintDraftDot(layer, stroke, point) {
-    const ctx = layer.ctx;
-    if (!ctx) return;
-    ctx.save();
-    ctx.setTransform(layer.dpr, 0, 0, layer.dpr, 0, 0);
-    ctx.globalCompositeOperation = stroke.type === 'erase' ? 'destination-out' : 'source-over';
-    ctx.fillStyle = stroke.type === 'erase' ? '#000000' : stroke.color;
-    ctx.beginPath();
-    ctx.arc(point[0] * layer.width, point[1], Math.max(0.7, stroke.width / 2), 0, Math.PI * 2);
-    ctx.fill();
-    ctx.restore();
-  }
-
-  function paintDraftSegment(layer, stroke, from, to) {
-    const ctx = layer.ctx;
-    if (!ctx) return;
-    ctx.save();
-    ctx.setTransform(layer.dpr, 0, 0, layer.dpr, 0, 0);
-    ctx.lineCap = 'round';
-    ctx.lineJoin = 'round';
-    ctx.lineWidth = stroke.width;
-    ctx.globalCompositeOperation = stroke.type === 'erase' ? 'destination-out' : 'source-over';
-    ctx.strokeStyle = stroke.type === 'erase' ? '#000000' : stroke.color;
-    ctx.beginPath();
-    ctx.moveTo(from[0] * layer.width, from[1]);
-    ctx.lineTo(to[0] * layer.width, to[1]);
-    ctx.stroke();
-    ctx.restore();
   }
 
   function sizeDraftLayer(layer) {
@@ -1941,9 +2156,15 @@
     const rect = view.getBoundingClientRect();
     const width = Math.max(1, Math.round(rect.width || host.clientWidth || 0));
     const height = Math.max(1, Math.round(rect.height || host.clientHeight || 0));
-    const dpr = Math.min(Math.max(window.devicePixelRatio || 1, 1), 2);
+    const dpr = Math.min(Math.max(window.devicePixelRatio || 1, 1), 2,
+      navigator.maxTouchPoints ? Math.sqrt(12000000 / (width * height)) : Infinity);
+    const stem = scroller.querySelector('.efp-stem');
+    const anchor = stem ? Math.round(stem.getBoundingClientRect().top - rect.top) : 0;
+    const changed = layer.anchor !== anchor;
+    layer.anchor = anchor;
     if (layer.width === width && layer.height === height && layer.dpr === dpr &&
         layer.canvas.width === Math.round(width * dpr) && layer.canvas.height === Math.round(height * dpr)) {
+      if (changed) replayDraftLayer(layer);
       return;
     }
     layer.width = width;
@@ -1951,14 +2172,16 @@
     layer.dpr = dpr;
     layer.canvas.width = Math.max(1, Math.round(width * dpr));
     layer.canvas.height = Math.max(1, Math.round(height * dpr));
-    layer.ctx = layer.canvas.getContext ? layer.canvas.getContext('2d') : null;
+    if (!layer.ctx && layer.canvas.getContext) {
+      try { layer.ctx = layer.canvas.getContext('2d', { alpha:true, desynchronized:true }); } catch (err) { /* 兼容旧内核 */ }
+      if (!layer.ctx) layer.ctx = layer.canvas.getContext('2d');
+    }
     layer.needsResize = false;
     replayDraftLayer(layer);
     // 画布像素缓冲随滚动内容高度和宽度变化时原地重建并重放；纵坐标保留为内容绝对位置。
   }
 
-  function draftPoint(layer, event) {
-    const rect = layer.canvas.getBoundingClientRect();
+  function draftPoint(layer, event, rect = layer.canvas.getBoundingClientRect()) {
     if (!rect.width || !rect.height) return null;
     return [
       Number(((event.clientX - rect.left) / rect.width).toFixed(4)),
@@ -1970,7 +2193,8 @@
     if (!active || !active.draftOpen || !active.ready || active.draftPointer) return;
     if (event.isPrimary === false) return;
     if (event.button !== undefined && event.button !== 0) return;
-    const point = draftPoint(layer, event);
+    const rect = layer.canvas.getBoundingClientRect();
+    const point = draftPoint(layer, event, rect);
     if (!point) return;
     event.preventDefault();
     cancelClearConfirm(false);
@@ -1982,22 +2206,24 @@
       color: active.draftBrush.color,
       width: active.draftErasing ? size[3] : size[2],
       pts: [point],
+      anchor: point[1] >= layer.anchor ? layer.anchor : undefined,
     };
     record.strokes.push(stroke);
     record.at = record.strokes.length;
     capDraftRecord(record);
     active.draftPointer = { layer, pointerId: event.pointerId, stroke };
     active.draftDirty.add(layer.key);
-    paintDraftDot(layer, stroke, point);
+    paintDraftStroke(layer, stroke);
     try { layer.canvas.setPointerCapture(event.pointerId); } catch (err) { /* 忽略 */ }
-    moveEraserCursor(layer, event);
-    syncDraftControls();
+    moveEraserCursor(layer, event, rect);
   }
 
   function onDraftPointerMove(layer, event) {
     if (!active || !active.draftOpen) return;
-    if (active.draftErasing) moveEraserCursor(layer, event);
     const pointer = active.draftPointer;
+    if (!pointer && !active.draftErasing) return;
+    const rect = layer.canvas.getBoundingClientRect();
+    if (active.draftErasing) moveEraserCursor(layer, event, rect);
     if (!pointer || pointer.layer !== layer || pointer.pointerId !== event.pointerId) return;
     event.preventDefault();
     let events = [event];
@@ -2006,8 +2232,9 @@
       if (coalesced && coalesced.length) events = coalesced;
     } catch (err) { events = [event]; }
     const pts = pointer.stroke.pts;
+    const start = pts.length - 1;
     for (let i = 0; i < events.length; i++) {
-      const point = draftPoint(layer, events[i]);
+      const point = draftPoint(layer, events[i], rect);
       if (!point) continue;
       const last = pts[pts.length - 1];
       if (last) {
@@ -2017,8 +2244,8 @@
       }
       if (pts.length >= DRAFT_MAX_POINTS) break;
       pts.push(point);
-      if (pts.length > 1) paintDraftSegment(layer, pointer.stroke, last, point);
     }
+    if (pts.length > start + 1) paintDraftStroke(layer, pointer.stroke, start);
   }
 
   function onDraftPointerEnd(layer, event) {
@@ -2201,8 +2428,8 @@
       const label = normalizeJumpNumber(q.num);
       return /^\d+$/.test(label) && Number(label) === number;
     });
-    if (target < 0 && number <= active.questions.length) target = number - 1;
-    if (target < 0) {
+    if (target < 0 && !reviewActive() && number <= active.questions.length) target = number - 1;
+    if (!reviewIndexes().includes(target)) {
       setJumpError('没有第 ' + number + ' 题');
       focusInput(true);
       return;
@@ -2231,7 +2458,8 @@
   }
 
   function renderBoard() {
-    const rows = active.questions.map((raw, index) => {
+    const rows = reviewIndexes().map(index => {
+      const raw = active.questions[index];
       const q = viewQuestion(raw, index);
       const picks = selectedIndexes(q, index);
       const status = answerStatus(q, index);
@@ -2257,7 +2485,7 @@
         '</div>'
       );
     }).join('');
-    const count = answeredCount() + ' / ' + active.questions.length;
+    const count = answeredCount() + ' / ' + reviewIndexes().length;
     return (
       '<aside class="efp-board" data-efp-board aria-label="答题卡"' + (active.boardOpen ? '' : ' hidden') + '>' +
         '<div class="efp-board-head">' +
@@ -2301,7 +2529,9 @@
 
   function renderTop() {
     const ready = active.ready && active.status === 'ready';
-    const total = active.questions.length;
+    const indexes = reviewIndexes();
+    const total = indexes.length;
+    const position = indexes.indexOf(active.idx);
     const paused = !!active.timerPaused;
     const timerAction = paused ? '继续计时' : '暂停计时';
     return (
@@ -2324,12 +2554,12 @@
                 'title="' + timerAction + '" aria-pressed="' + paused + '">' + draftIcon(paused ? 'play' : 'pause') + '</button>' +
             '</span>'
           : '') +
-        (ready ? '<div class="efp-count" data-efp-count>第 ' + (active.idx + 1) + ' / ' + total + ' 题</div>' : '') +
+        (ready ? '<div class="efp-count" data-efp-count>第 ' + (position + 1) + ' / ' + total + ' 题</div>' : '') +
         (ready ? renderDraftTools() : '') +
         '<div class="efp-top-actions">' +
           (ready
-            ? '<button type="button" data-efp-act="prev"' + (active.idx <= 0 ? ' disabled' : '') + '>上一题</button>' +
-              '<button type="button" data-efp-act="next"' + (active.idx >= total - 1 ? ' disabled' : '') + '>下一题</button>' +
+            ? '<button type="button" data-efp-act="prev"' + (position <= 0 ? ' disabled' : '') + '>上一题</button>' +
+              '<button type="button" data-efp-act="next"' + (position >= total - 1 ? ' disabled' : '') + '>下一题</button>' +
               '<button type="button" class="efp-top-mode efp-top-board' + (active.boardOpen ? ' on' : '') + '" ' +
                 'data-efp-act="board" aria-pressed="' + !!active.boardOpen + '" title="打开或收起答题卡">答题卡</button>' +
               '<button type="button" class="efp-top-mode efp-top-draft' + (active.draftOpen ? ' on' : '') + '" ' +
@@ -2341,7 +2571,8 @@
                 'title="' + (reviewActive() ? '退出复盘，恢复原页判分结果' : '遮住判分结果，重新做一遍这套题') + '">' +
                 (reviewActive() ? '退出复盘' : '复盘重做') + '</button>' +
               (reviewActive()
-                ? '<button type="button" class="efp-top-reset" data-efp-act="review-reset" ' +
+                ? '<button type="button" class="efp-range-open" data-efp-act="range">范围</button>' +
+                  '<button type="button" class="efp-top-reset" data-efp-act="review-reset" ' +
                     'title="清空本次复盘作答，重新开始">重新开始</button>'
                 : '')
             : '') +
@@ -2349,6 +2580,7 @@
             ? '<button type="button" class="efp-top-submit" data-efp-act="submit-paper" ' +
                 'title="结束后交给粉笔原页确认交卷">交卷</button>'
             : '') +
+          '<button type="button" data-efp-act="fullscreen" aria-label="切换全屏" aria-pressed="' + (document.fullscreenElement === active.host) + '" title="切换全屏">⛶</button>' +
           '<button type="button" class="efp-exit" data-efp-act="close">退出</button>' +
         '</div>' +
       '</header>'
@@ -2383,7 +2615,7 @@
 
   function syncAnsweredCounters() {
     if (!active) return;
-    const text = answeredCount() + ' / ' + active.questions.length;
+    const text = answeredCount() + ' / ' + reviewIndexes().length;
     active.root.querySelectorAll('[data-efp-answered]').forEach((node) => { node.textContent = text; });
   }
 
@@ -2429,12 +2661,13 @@
       button.classList.toggle('on', !!active.draftOpen);
       button.setAttribute('aria-pressed', String(!!active.draftOpen));
     });
-    root.querySelectorAll('[data-efp-act="prev"]').forEach((button) => { button.disabled = active.idx <= 0; });
+    const indexes = reviewIndexes();
+    root.querySelectorAll('[data-efp-act="prev"]').forEach((button) => { button.disabled = active.idx === indexes[0]; });
     root.querySelectorAll('[data-efp-act="next"]').forEach((button) => {
-      button.disabled = active.idx >= active.questions.length - 1;
+      button.disabled = active.idx === indexes[indexes.length - 1];
     });
     const count = root.querySelector('[data-efp-count]');
-    if (count) count.textContent = '第 ' + (active.idx + 1) + ' / ' + active.questions.length + ' 题';
+    if (count) count.textContent = '第 ' + (indexes.indexOf(active.idx) + 1) + ' / ' + indexes.length + ' 题';
     root.querySelectorAll('.efp-brow[data-efp-row]').forEach((row) => {
       row.classList.toggle('current', Number(row.getAttribute('data-efp-row')) === active.idx);
     });
@@ -2697,6 +2930,9 @@
       return;
     }
     active.questions = questions;
+    active.paper = paperId();
+    bindDraftAccount(active, globalThis.__FoxBiliAssistantModules?.webdav?.getConfig?.(true));
+    queueDraftSync();
     active.copying = new Set();
     active.ready = true;
     active.status = 'ready';
@@ -2723,6 +2959,12 @@
       });
       if (isSolutionPage() && saved.review && typeof saved.review === 'object') {
         active.review.on = !!saved.review.on;
+        if (Array.isArray(saved.review.range)) {
+          active.review.range = saved.review.range.filter(k => ['wrong','unanswered'].includes(k));
+          const indexes = reviewIndexes();
+          if (!indexes.length) active.review.on = false;
+          else if (!indexes.includes(active.idx)) active.idx = indexes[0];
+        }
         if (Array.isArray(saved.review.entries)) {
           saved.review.entries.forEach((entry, index) => {
             if (!entry || !questions[index]) return;
@@ -2847,8 +3089,10 @@
     if (!action) return;
     event.preventDefault();
     const name = action.getAttribute('data-efp-act');
-    if (name === 'prev') gotoQuestion(active.idx - 1);
-    else if (name === 'next') gotoQuestion(active.idx + 1);
+    if (name === 'prev') gotoQuestion(adjacent(-1));
+    else if (name === 'next') gotoQuestion(adjacent(1));
+    else if (name === 'range') chooseReviewRange();
+    else if (name === 'fullscreen') toggleFullscreen(active, false);
     else if (name === 'board') toggleBoard();
     else if (name === 'draft') toggleDraft();
     else if (name === 'timer') toggleTimer();
@@ -2875,6 +3119,7 @@
     if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey) return;
     const path = typeof event.composedPath === 'function' ? event.composedPath() : [];
     const target = path[0];
+    if (active.root.querySelector('.efp-range[open]')) return;
     if (target && target.tagName && /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName)) return;
     if (event.key === 'Escape') {
       event.preventDefault();
@@ -2884,11 +3129,29 @@
       return;
     }
     if (!active.ready) return;
-    if (event.key === 'ArrowLeft') { event.preventDefault(); gotoQuestion(active.idx - 1); return; }
-    if (event.key === 'ArrowRight') { event.preventDefault(); gotoQuestion(active.idx + 1); return; }
+    if (event.key === 'ArrowLeft') { event.preventDefault(); gotoQuestion(adjacent(-1)); return; }
+    if (event.key === 'ArrowRight') { event.preventDefault(); gotoQuestion(adjacent(1)); return; }
     const key = String(event.key || '').toLowerCase();
     if (key === 'b') { event.preventDefault(); toggleBoard(); return; }
     if (key === 'd') { event.preventDefault(); toggleDraft(); return; }
+  }
+
+  async function toggleFullscreen(current, automatic) {
+    if (current.fullscreenPending) return;
+    current.fullscreenPending = true;
+    try {
+      if (document.fullscreenElement === current.host) {
+        if (!automatic) await document.exitFullscreen();
+      } else if (!document.fullscreenElement) {
+        await current.host.requestFullscreen({ navigationUI: 'hide' });
+        if (active !== current && document.fullscreenElement === current.host) await document.exitFullscreen();
+      } else if (!automatic) notice('请先退出原页面全屏');
+    } catch (err) {
+      if (!automatic && active === current) notice('浏览器未允许全屏，可继续做题');
+    } finally {
+      current.fullscreenPending = false;
+      if (active === current) current.onFullscreen();
+    }
   }
 
   function cleanup() {
@@ -2898,7 +3161,10 @@
     if (current.draftResizeObserver) {
       try { current.draftResizeObserver.disconnect(); } catch (err) { /* 忽略 */ }
     }
+    clearTimeout(current.syncTimer);
     active = null;
+    document.removeEventListener('fullscreenchange', current.onFullscreen);
+    if (document.fullscreenElement === current.host) document.exitFullscreen().catch(() => {});
     if (current.scanTimer) clearTimeout(current.scanTimer);
     if (current.timerId) clearInterval(current.timerId);
     current.timers.forEach((timer) => clearTimeout(timer));
@@ -3011,6 +3277,19 @@
     htmlEl.style.overflow = 'hidden';
     if (document.body) document.body.style.overflow = 'hidden';
     htmlEl.appendChild(host);
+    current.onFullscreen = () => {
+      const button = root.querySelector('[data-efp-act="fullscreen"]');
+      if (!button) return;
+      const full = document.fullscreenElement === host;
+      button.setAttribute('aria-pressed', String(full));
+      button.title = full ? '退出全屏' : '进入全屏';
+      button.classList.toggle('on', full);
+    };
+    document.addEventListener('fullscreenchange', current.onFullscreen);
+    if (/Android|HarmonyOS|iPad|Mobile/i.test(navigator.userAgent) ||
+        (navigator.maxTouchPoints > 1 && window.matchMedia?.('(pointer: coarse)').matches)) {
+      toggleFullscreen(current, true);
+    }
     try { root.focus({ preventScroll: true }); } catch (err) { /* 忽略 */ }
     beginScan();
     active.timerId = setInterval(updateElapsed, 500);

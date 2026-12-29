@@ -87,6 +87,21 @@
     return '';
   }
 
+  function originalStatus(root) {
+    const mine = root.querySelector('.your-answer');
+    const expected = root.querySelector('.correct-answer');
+    const raw = mine?.textContent.trim() || '';
+    if (/未(?:作答|答|做|选)|没有作答|^[-—]+$/.test(raw) || (mine && !raw && expected?.textContent.trim())) return 'unanswered';
+    const letters = text => text.toUpperCase().replace(/[^A-Z]/g, '').split('').sort().join('');
+    const answer = letters(expected?.textContent || '');
+    const your = letters(raw);
+    if (your && answer) return your === answer ? 'correct' : 'wrong';
+    if (root.querySelector('.ti-container.correct')) return 'correct';
+    if (root.querySelector('li.choice-radio.wrong,li.choice-checkbox.wrong,.input-radio.wrong,.input-checkbox.wrong') ||
+        (your && root.querySelector('.ti-container.wrong'))) return 'wrong';
+    return 'unknown';
+  }
+
   function buildQuestions(result) {
     const questions = [];
     const items = Array.isArray(result && result.items) ? result.items : [];
@@ -316,7 +331,7 @@
         '<span class="eps-q-seq">' + q.seq + '</span>' +
         '<span class="eps-q-num">' + (q.num ? '原题 ' + esc(q.num) : '') + '</span>' +
         '<span class="eps-q-board">' + esc(q.board || '未分组') + '</span>' +
-        '<span class="eps-q-stem">' + esc(q.stem) + '</span>' +
+        '<span class="eps-q-stem">' + (q.item.originalStatus === 'wrong' ? '【错题】' : q.item.originalStatus === 'unanswered' ? '【未做】' : '') + esc(q.stem) + '</span>' +
       '</label>'
     )).join('');
 
@@ -340,6 +355,10 @@
             '<button type="button" class="eps-tool eps-tool-accent" data-act="three" title="言语理解与表达、判断推理、资料分析">选择三大块</button>' +
             '<span class="eps-toolbar-hint">三大块：言语理解 · 判断推理 · 资料分析</span>' +
           '</div>' +
+          '<div class="eps-filters">作答状态：' +
+            ['wrong','unanswered'].map(key => '<label><input type="checkbox" data-status="' + key + '">' +
+              (key === 'wrong' ? '错题' : '未做题') + '（' + questions.filter(q => q.item.originalStatus === key).length + '）</label>').join('') +
+            '<button type="button" class="eps-tool" data-act="reset-status">重置筛选</button></div>' +
           '<div class="eps-panel" data-panel="boards">' +
             '<div class="eps-board-grid">' + boardCards + '</div>' +
           '</div>' +
@@ -427,10 +446,27 @@
       statusEl.classList.toggle('is-warn', tone === 'warn');
     }
 
+    const filters = Array.from(overlay.querySelectorAll('[data-status]'));
+    function applyFilters() {
+      const values = filters.filter(el => el.checked).map(el => el.dataset.status);
+      qCbs.forEach((cb, i) => {
+        const row = cb.closest('.eps-q-row');
+        row.hidden = values.length > 0 && !values.includes(questions[i].item.originalStatus);
+        if (values.length) cb.checked = !row.hidden;
+      });
+      refresh();
+      setStatus(values.length && !selectedQuestions().length ? '没有符合条件的题目' : '', 'warn');
+    }
+    filters.forEach(el => el.addEventListener('change', applyFilters));
+    overlay.querySelector('[data-act="reset-status"]').onclick = () => {
+      filters.forEach(el => { el.checked = false; });
+      applyFilters();
+    };
+
     function selectedQuestions() {
       const selected = new Set();
       qCbs.forEach((cb) => {
-        if (cb.checked) selected.add(parseInt(cb.getAttribute('data-item'), 10));
+        if (cb.checked && !cb.disabled) selected.add(parseInt(cb.getAttribute('data-item'), 10));
       });
       return questions.filter((q) => selected.has(q.itemIndex));
     }
@@ -438,16 +474,18 @@
     function syncControls() {
       let count = 0;
       qCbs.forEach((cb) => {
-        cb.disabled = state.busy;
+        const excluded = cb.closest('.eps-q-row').hidden;
+        if (excluded) cb.checked = false;
+        cb.disabled = state.busy || excluded;
         if (cb.checked) count++;
         const row = cb.closest('.eps-q-row');
         if (row) row.classList.toggle('is-selected', cb.checked);
       });
       boardEls.forEach((cb, index) => {
-        const list = boardCbs[index] || [];
+        const list = boardCbs[index].filter(item => !item.closest('.eps-q-row').hidden);
         let checked = 0;
         list.forEach((item) => { if (item.checked) checked++; });
-        cb.disabled = state.busy;
+        cb.disabled = state.busy || !list.length;
         cb.checked = list.length > 0 && checked === list.length;
         cb.indeterminate = checked > 0 && checked < list.length;
         const card = cb.closest('.eps-board');
@@ -458,6 +496,7 @@
       overlay.querySelectorAll('.eps-tool, .eps-tab, [data-act="range"], .eps-range, .eps-x, [data-act="cancel"]').forEach((el) => {
         el.disabled = state.busy;
       });
+      filters.forEach(el => { el.disabled = state.busy; });
       countEl.textContent = '已选 ' + count + ' / ' + questions.length + ' 题';
       const unavailable = state.busy || count === 0;
       if (previewBtn) previewBtn.disabled = unavailable;
@@ -492,7 +531,8 @@
         cb.checked = selected.has(parseInt(cb.getAttribute('data-item'), 10));
       });
       refresh();
-      setStatus(selected.size ? '已按范围勾选 ' + selected.size + ' 题' : '没有匹配到题号，请检查范围', selected.size ? 'success' : 'error');
+      const count = selectedQuestions().length;
+      setStatus(count ? '已按范围勾选 ' + count + ' 题' : '没有匹配到题号，请检查范围', count ? 'success' : 'error');
     }
 
     function selectThreeBoards() {
@@ -512,7 +552,7 @@
         cb.checked = matched.has(parseInt(cb.getAttribute('data-item'), 10));
       });
       refresh();
-      setStatus('已选择：' + usedNames.join('、') + '（' + matched.size + ' 题）', 'success');
+      setStatus('已选择：' + usedNames.join('、') + '（' + selectedQuestions().length + ' 题）', 'success');
     }
 
     function switchMode(nextMode) {
@@ -668,6 +708,7 @@
 
   globalThis.__FoxBiliAssistantModules = globalThis.__FoxBiliAssistantModules || {};
   globalThis.__FoxBiliAssistantModules.questionSelector = {
+    originalStatus,
     configure,
     open,
     close,

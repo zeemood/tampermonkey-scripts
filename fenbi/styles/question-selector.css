@@ -2,6 +2,10 @@
  * FoxBili 助手样式
  * @author zeemood
  */
+.eps-filters, .eps-filters label { display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
+.eps-filters { margin:8px 0; font-size:14px; }
+.eps-filters label { cursor:pointer; min-height:32px; }
+.eps-mask .eps-q-row[hidden] { display:none; }
 .eps-mask {
   position: fixed;
   inset: 0;

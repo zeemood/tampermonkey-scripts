@@ -638,6 +638,7 @@
           const stemImages = stemHolder.querySelectorAll('img').length;
           items.push({
             kind: 'question',
+            originalStatus: globalThis.__FoxBiliAssistantModules?.questionSelector?.originalStatus?.(el) || 'unknown',
             num: esc(num),
             stemHtml,
             options: picked.options,

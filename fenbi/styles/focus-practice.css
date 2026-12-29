@@ -36,6 +36,13 @@
 .efp-root button { font: inherit; color: inherit; -webkit-tap-highlight-color: transparent; }
 .efp-root button:focus-visible { outline: 2px solid var(--efp-blue); outline-offset: 2px; }
 .efp-root button:disabled { cursor: not-allowed; opacity: .42; }
+.efp-range { border:0; border-radius:18px; padding:24px; color:var(--efp-ink); box-shadow:0 16px 56px #162c5433; }
+.efp-range::backdrop { background:#15243966; }
+.efp-range label { display:block; padding:10px 0; cursor:pointer; }
+.efp-range input { accent-color:var(--efp-blue); margin-right:10px; }
+.efp-range small { color:var(--efp-sub); }
+.efp-range button { padding:8px 18px; border:0; border-radius:10px; cursor:pointer; }
+.efp-range .efp-range-start { float:right; background:var(--efp-blue); color:white; }
 
 .efp-app {
   position: relative;
@@ -134,7 +141,12 @@
   font-weight: 650;
   white-space: nowrap;
 }
-.efp-top-actions { display: flex; align-items: center; gap: 8px; margin-left: auto; flex: 0 0 auto; }
+.efp-top-actions { display: flex; align-items: center; gap: 8px; margin-left: auto; flex: 0 1 auto; min-width:0; flex-wrap:wrap; justify-content:flex-end; }
+.efp-app .efp-top { flex-wrap:wrap; row-gap:6px; }
+.efp-app.draft-open .efp-top .efp-draft-tools {
+  order:5; flex:1 1 100%; max-width:100%; overflow-x:auto; justify-content:safe center;
+}
+.efp-top .efp-draft-tools > * { flex-shrink:0; }
 .efp-top-actions button {
   height: 36px;
   padding: 0 15px;
@@ -700,7 +712,7 @@
   box-shadow: 0 0 0 1px rgba(255, 255, 255, .94), 0 1px 4px rgba(127, 29, 29, .2);
   pointer-events: none;
   transform: translate(-50%, -50%);
-  will-change: left, top;
+  will-change: transform;
 }
 .efp-eraser-cursor.on { display: block; }
 
@@ -948,11 +960,6 @@
   /* 草稿开启时优先把顶栏空间让给书写工具（复盘态还多出重置按钮）；收起草稿后原顶栏布局不变。 */
   .efp-app.draft-open .efp-brand { display: none; }
   .efp-draft-tools { gap: 4px; padding: 2px 4px; }
-}
-@media (max-width: 1260px) {
-  /* 复盘又开草稿时操作更多：把画笔工具单独放第二排，按钮不挤、不折字。 */
-  .efp-app.review-on.draft-open .efp-top { flex-wrap: wrap; row-gap: 6px; }
-  .efp-app.review-on.draft-open .efp-draft-tools { order: 5; flex: 1 1 100%; justify-content: center; }
 }
 @media (max-width: 1100px) {
   .efp-top { gap: 10px; padding: 8px 12px; }

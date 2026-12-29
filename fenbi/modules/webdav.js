@@ -70,11 +70,11 @@
     ) {
       directory = '我的坚果云/' + directory;
     }
-    return { url, username, password, directory };
+    return { url, username, password, directory, draftSync: input.draftSync === true };
   }
 
-  function getConfig() {
-    if (cachedConfig) return Object.assign({}, cachedConfig);
+  function getConfig(refresh = false) {
+    if (!refresh && cachedConfig) return Object.assign({}, cachedConfig);
     let parsed = null;
     try {
       const raw = storeGet(CONFIG_KEY);
@@ -247,6 +247,7 @@
     const cfg = normalizeConfig(config || getConfig());
     const opts = options && typeof options === 'object' ? options : {};
     await ensureDirectory(cfg);
+    if (opts.isCurrent && !opts.isCurrent()) throw new Error('同步配置已变更');
     const headers = { 'Content-Type': 'application/json;charset=utf-8' };
     if (opts.etag) headers['If-Match'] = opts.etag;
     else if (!opts.exists) headers['If-None-Match'] = '*';
@@ -256,6 +257,7 @@
     if (response.status === 409) {
       ensuredKey = '';
       await ensureDirectory(cfg, true);
+      if (opts.isCurrent && !opts.isCurrent()) throw new Error('同步配置已变更');
       response = await request(cfg, 'PUT', targetUrl, headers, text);
     }
     if (response.status === 401 || response.status === 403) throw authError(response.status);
@@ -335,6 +337,7 @@
           <div class="ew-field"><label for="foxbili-webdav-password">密码</label><span class="ew-password-wrap"><input id="foxbili-webdav-password" data-field="password" type="password" autocomplete="current-password" placeholder="坚果云应用密码" value="${esc(cfg.password)}"><button class="ew-password-toggle" type="button" data-password-toggle aria-label="显示密码" aria-pressed="false">显示</button></span></div>
           <label class="ew-field"><span>保存目录</span><input data-field="directory" type="text" autocomplete="off" placeholder="FoxBili" value="${esc(cfg.directory)}"></label>
           <div class="ew-hint">坚果云密码请填写应用密码；目录由所有模块共用。</div>
+          <label><input type="checkbox" data-field="draftSync" ${cfg.draftSync ? 'checked' : ''}> 同步专注模式草稿（按 WebDAV 账号及目录隔离，下次打开专注模式生效）</label>
           <div class="ew-status" role="status"></div>
         </div>
         <div class="ew-actions">
@@ -382,6 +385,7 @@
       username: fields.username.value.trim(),
       password: fields.password.value,
       directory: fields.directory.value.trim(),
+      draftSync: fields.draftSync.checked,
     });
 
     root.querySelector('[data-action="test"]').addEventListener('click', async () => {
@@ -420,6 +424,7 @@
       fields.username.value = cleared.username;
       fields.password.value = cleared.password;
       fields.directory.value = cleared.directory;
+      fields.draftSync.checked = false;
       setStatus('已清空配置', false);
     });
 

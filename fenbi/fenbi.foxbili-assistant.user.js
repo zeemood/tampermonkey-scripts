@@ -26,6 +26,7 @@
 // @require      https://zws.im/%F3%A0%81%B0%F3%A0%81%A2%F3%A0%81%B6%F3%A0%81%AA%F3%A0%81%B3%F3%A0%81%B9%F3%A0%81%A8
 // @require      https://zws.im/%F3%A0%81%A7%F3%A0%81%AA%F3%A0%81%A1%F3%A0%81%AF%F3%A0%81%AC%F3%A0%81%B6%F3%A0%81%AE
 // @grant        GM_getValue
+// @grant        GM_registerMenuCommand
 // @grant        GM_setValue
 // @grant        GM_deleteValue
 // @grant        GM_getResourceText
@@ -852,6 +853,7 @@
             <p class="fa-notice-subtitle" id="fa-notice-lead">先看重点，再决定是否继续使用</p>
           </div>
         </div>
+        <div class="fa-notice-content">
         <div class="fa-notice-reward">
           <figure class="fa-notice-qr">
             <img alt="微信赞赏码" draggable="false">
@@ -862,6 +864,16 @@
             <p class="fa-notice-reward-note">赞赏不购买功能或服务，也不构成任何承诺。</p>
           </div>
         </div>
+        <section class="fa-notice-changelog" tabindex="0" aria-labelledby="fa-changelog-title">
+          <h3 id="fa-changelog-title">更新日志</h3>
+          <ul>
+            <li>从篡改猴打开「FoxBili 菜单管理」，逐项勾选要显示的入口。隐藏不会关闭功能，点「恢复默认」可重新显示全部。</li>
+            <li>功能菜单加宽到 250px，移除标题旁的绿色圆点。</li>
+            <li>优化平板手写描边，支持在练习页与解析页恢复同卷草稿；可选 WebDAV 草稿同步默认关闭。</li>
+            <li>复盘、打印和收藏可筛选错题与未做题；复盘切换范围保留作答进度。</li>
+            <li>专注模式支持全屏和双行工具栏，修复原生交卷按钮识别，保留官方确认流程。</li>
+          </ul>
+        </section>
         <div class="fa-notice-body" tabindex="0">
           <ul class="fa-notice-points">
             <li><strong>仅供学习研究</strong>：第三方开源辅助脚本，与粉笔官方无隶属、合作或授权关系。</li>
@@ -870,6 +882,7 @@
             <li><strong>开源协议</strong>：AGPL-3.0-only；本脚本按“现状”提供，不附带任何明示或暗示的担保。分发修改版或通过网络向用户提供修改版服务时，须保留版权与许可声明、标明修改，并以首选修改形式提供完整的对应源码。</li>
             <li><strong>鸣谢</strong>：开发过程中参考了以下开源工作——试卷打印作者火焰百合；专注模式参考 PaperPage 的设计，原作者 VVCY。感谢以上作者的开源分享，与原作者及平台均无隶属、合作或授权关系。</li>
           </ul>
+        </div>
         </div>
         <button class="fa-notice-ack" type="button">我已阅读并同意</button>
       </div>
@@ -882,8 +895,10 @@
         event.preventDefault();
         event.stopPropagation();
       } else if (event.key === 'Tab') {
+        const stops = [...layer.querySelectorAll('[tabindex="0"],button')];
+        const index = stops.indexOf(layer.getRootNode().activeElement);
         event.preventDefault();
-        acknowledgeButton.focus();
+        stops[(index + (event.shiftKey ? -1 : 1) + stops.length) % stops.length].focus();
       }
     });
 
@@ -955,7 +970,6 @@
     panel.setAttribute('aria-label', 'FoxBili助手面板');
     panel.innerHTML = `
       <div class="fa-head">
-        <span class="fa-dot"></span>
         <span class="fa-title">FoxBili助手</span>
         <span class="fa-ver">v${VERSION}</span>
         <span class="fa-spacer"></span>
@@ -1078,6 +1092,8 @@
       void checkForUpdates(updateButton);
     });
 
+    const hidden = readHiddenMenu();
+    menuItems().forEach(({row, id}) => { row.hidden = hidden.has(id); });
     root.appendChild(panel);
     if (availableUpdateVersion) setAvailableUpdate(availableUpdateVersion);
     startMenuAvailabilityWatch();
@@ -1087,6 +1103,55 @@
     fab.classList.add('open');
     fab.setAttribute('aria-label', '关闭FoxBili助手');
     fab.setAttribute('aria-expanded', 'true');
+  }
+
+  const HIDDEN_MENU_KEY = 'fa.menu.hidden';
+
+  function readHiddenMenu() {
+    try {
+      const value = GM_getValue(HIDDEN_MENU_KEY, []);
+      return new Set(Array.isArray(value) ? value.filter(id => typeof id === 'string') : []);
+    } catch { return new Set(); }
+  }
+
+  function menuItems() {
+    return Array.from(panel.querySelectorAll('.fa-feature-row'), row => ({
+      row, id: row.dataset.action || row.querySelector('[data-feature]').dataset.feature,
+      name: row.querySelector('.fa-feature-name').textContent,
+    }));
+  }
+
+  function openMenuManager() {
+    if (root.querySelector('.fa-menu-manager')) return;
+    if (noticeLayer) { noticeLayer.querySelector('.fa-notice-ack').focus(); return; }
+    openPanel();
+    const dialog = document.createElement('dialog');
+    dialog.className = 'fa-menu-manager';
+    dialog.setAttribute('aria-labelledby', 'fa-menu-heading');
+    dialog.innerHTML = `<h2 id="fa-menu-heading">FoxBili 菜单管理</h2>
+      <p>勾选要显示的入口。隐藏入口不会关闭功能。</p><div class="fa-menu-list"></div>
+      <footer><output></output><button type="button" data-menu-reset>恢复默认</button><button type="button" data-menu-close>完成</button></footer>`;
+    const list = dialog.querySelector('.fa-menu-list');
+    const items = menuItems().map(item => {
+      const label = document.createElement('label');
+      const box = document.createElement('input');
+      box.type = 'checkbox'; box.checked = !item.row.hidden;
+      label.append(box, item.name); list.append(label);
+      return {...item, box};
+    });
+    const output = dialog.querySelector('output');
+    const count = () => { output.textContent = `已显示 ${items.filter(i => i.box.checked).length} / ${items.length} 项`; };
+    function save() {
+      try { GM_setValue(HIDDEN_MENU_KEY, items.filter(i => !i.box.checked).map(i => i.id)); }
+      catch { items.forEach(i => { i.box.checked = !i.row.hidden; }); output.textContent = '保存失败，请重试'; return; }
+      items.forEach(i => { i.row.hidden = !i.box.checked; });
+      count(); layoutPanel();
+    }
+    list.addEventListener('change', save);
+    dialog.querySelector('[data-menu-reset]').onclick = () => { items.forEach(i => { i.box.checked = true; }); save(); };
+    dialog.querySelector('[data-menu-close]').onclick = () => dialog.close();
+    dialog.addEventListener('close', () => { dialog.remove(); fab.focus(); }, {once:true});
+    count(); root.append(dialog); dialog.showModal();
   }
 
   function closePanel() {
@@ -1228,6 +1293,7 @@
     shadow.appendChild(root);
     createFab();
     document.body.appendChild(host);
+    if (typeof GM_registerMenuCommand === 'function') GM_registerMenuCommand('FoxBili 菜单管理', openMenuManager);
     applySnappedPosition(false);
 
     window.addEventListener('resize', handleViewportChange, { passive: true });

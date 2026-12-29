@@ -247,7 +247,8 @@
 
 .fa-panel {
   position: fixed;
-  width: min(232px, calc(100vw - 32px));
+  width: min(250px, calc(100vw - 32px));
+  min-width: min(250px, calc(100vw - 32px));
   max-height: calc(100vh - 32px);
   max-height: min(70vh, calc(100dvh - 32px));
   border: 1px solid #ebedf0;
@@ -282,13 +283,16 @@
   border-bottom: 1px solid #f1f3f5;
 }
 
-.fa-dot {
-  width: 8px;
-  height: 8px;
-  flex: none;
-  border-radius: 50%;
-  background: #00b578;
-}
+.fa-feature-row[hidden] { display: none; }
+.fa-menu-manager { pointer-events:auto; box-sizing:border-box; width:min(380px, 92vw); max-height:90dvh; padding:20px; color:#26303b; background:white; border:1px solid #d9e4df; border-radius:14px; font:14px/1.5 system-ui,sans-serif; }
+.fa-menu-manager[open] { display:flex; flex-direction:column; }
+.fa-menu-manager::backdrop { background:rgb(15 23 42 / 40%); }
+.fa-menu-manager h2 { margin:0; font-size:19px; }
+.fa-menu-list { overflow-y:auto; min-height:0; }
+.fa-menu-list label { display:flex; align-items:center; gap:8px; padding:6px; cursor:pointer; }
+.fa-menu-manager footer { display:flex; align-items:center; flex-wrap:wrap; gap:8px; margin-top:12px; }
+.fa-menu-manager output { margin-right:auto; }
+.fa-menu-manager button { padding:5px 10px; cursor:pointer; }
 
 .fa-title { font-size: 13.5px; font-weight: 600; }
 
@@ -567,6 +571,11 @@ button.fa-switch:disabled[aria-checked="true"] { background: #91dec2; }
   overscroll-behavior: contain;
 }
 
+.fa-notice-content { min-height:0; overflow-y:auto; overscroll-behavior:contain; }
+.fa-notice-changelog { max-height:min(10rem, 24vh); overflow-y:auto; overscroll-behavior:contain; padding:8px 12px; margin:0 0 12px; border:1px solid #d9e9e1; border-radius:10px; background:#f6faf8; font-size:13px; scrollbar-width:thin; }
+.fa-notice-changelog h3 { margin:0; font-size:15px; }
+.fa-notice-changelog ul { margin:4px 0; padding-left:20px; }
+.fa-notice-changelog li + li { margin-top:4px; }
 .fa-notice-head {
   display: flex;
   flex: 0 0 auto;

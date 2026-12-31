@@ -286,7 +286,12 @@
 .fr-empty { padding: 27px 15px; color: var(--fr-muted); font-size: 12.5px; text-align: center; }
 
 /* 题目列表 */
-.fr-q-list { display: flex; flex-direction: column; gap: 8px; }
+.fr-q-list { display: flex; flex-direction: column; gap: 18px; }
+.fr-q-module { display: flex; flex-direction: column; gap: 8px; }
+.fr-q-module-title { display: flex; align-items: center; gap: 8px; margin: 0 2px; color: var(--fr-green-dark); font-size: 14px; font-weight: 700; overflow-wrap: anywhere; }
+.fr-q-module-title::before { content: ""; flex: none; width: 3px; height: 14px; border-radius: 3px; background: var(--fr-green); }
+.fr-q-module-title small { flex: none; color: var(--fr-muted); font-size: 12px; font-weight: 500; }
+.fr-q-module-title::after { content: ""; flex: 1; height: 1px; background: var(--fr-line); }
 .fr-q { overflow: hidden; border: 1px solid #e4ebe3; border-radius: 11px; background: #fff; }
 .fr-q-toggle { display: flex; align-items: flex-start; gap: 11px; width: 100%; padding: 11px 13px 10px; border: 0; color: inherit; background: transparent; text-align: left; }
 .fr-q-toggle:hover { background: #f8fbf8; }

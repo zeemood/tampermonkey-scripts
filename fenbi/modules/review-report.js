@@ -553,7 +553,6 @@
       make('div', { class: 'fr-q-main' },
         make('div', { class: 'fr-q-stem', text: q.stemPreview || '（无题干预览）' }),
         make('div', { class: 'fr-q-meta' },
-          make('span', { class: 'fr-chip', text: q.module }),
           q.siteAccuracy !== null && q.siteAccuracy !== undefined ? make('span', { class: 'fr-chip is-accent' }, '全站正确率 ', make('b', { text: percent(q.siteAccuracy) })) : null,
           make('span', { class: 'fr-chip' }, '用时 ', make('b', { text: q.timeDisplay })),
           q.moduleTimeRank !== null && q.moduleTimeRank !== undefined ? make('span', { class: 'fr-chip', text: `模块用时第 ${q.moduleTimeRank}` }) : null,
@@ -590,10 +589,26 @@
     return '当前条件下没有命中的题目。';
   }
 
+  // 只对规则最终选出的题分区，沿用概览的模块顺序和各模块内的原排序。
+  function listSections(questions, dataset) {
+    const sections = new Map(dataset.modules.map((m) => [m.name, []]));
+    for (const q of questions) {
+      const name = q.module || '未分类';
+      if (!sections.has(name)) sections.set(name, []);
+      sections.get(name).push(q);
+    }
+    return Array.from(sections).filter(([, items]) => items.length);
+  }
+
   function buildListResult(res, dataset) {
     if (!res.questions.length) return make('div', { class: 'fr-empty', text: emptyRuleText(dataset, res.rule) });
     const list = make('div', { class: 'fr-q-list' });
-    for (const q of res.questions) list.appendChild(buildQuestionCard(q));
+    for (const [name, items] of listSections(res.questions, dataset)) {
+      list.appendChild(make('section', { class: 'fr-q-module' },
+        make('h4', { class: 'fr-q-module-title' }, name, make('small', { text: `${items.length} 题` })),
+        ...items.map(buildQuestionCard),
+      ));
+    }
     return list;
   }
 
@@ -909,9 +924,9 @@
       );
       const limit = make('input', { class: 'fr-input', type: 'number', min: '1', max: '200', step: '1', 'data-editor': 'limit', value: draft.limit });
       form.appendChild(editorSection('排序与展示', isSummary
-        ? '先按所选指标给分组排序，再截取前几组。' : '先按所选字段给命中的题目排序，再截取前几题。',
+        ? '先按所选指标给分组排序，再截取前几组。' : '先按排序和数量上限选题，再按大模块集中展示。模块顺序与上方概览一致。',
       make('div', { class: 'fr-form-grid cols-3' },
-        editorField('排序依据', sortField, isSummary ? '决定各组按哪个统计值比较。' : '决定题目展示的先后顺序。'),
+        editorField('排序依据', sortField, isSummary ? '决定各组按哪个统计值比较。' : '决定优先选哪些题，以及每个模块内的题目顺序。'),
         editorField('排序方向', sortDir, null),
         editorField(isSummary ? '最多展示几组' : '最多展示几题', limit, '只影响展示数量；不会改变规则实际命中的总数。'),
       )));
@@ -924,7 +939,7 @@
         make('label', { class: `fr-toggle-card${groupOn ? ' is-on' : ''}` }, perEnabled,
           make('span', { class: 'fr-toggle-copy' },
             make('strong', { text: '每个分组只取前几条' }),
-            make('span', { class: 'fr-field-hint', text: '开启后，先按上方排序依据在各组内部取前几名，再合并并按同一依据展示；合并后的总题数仍受“最多展示几题”限制。例如“每个大模块最耗时的 1 道题，最多展示 6 题”。' }),
+            make('span', { class: 'fr-field-hint', text: '开启后，先按上方排序依据在各组内部取前几名，再合并排序，取到“最多展示几题”的上限。最终清单始终按大模块展示。' }),
           ),
         ),
       );
@@ -934,7 +949,7 @@
             make('option', { value: 'module', text: '大模块' }), make('option', { value: 'knowledge', text: '知识点' }), make('option', { value: 'result', text: '答题结果' }),
           ), '同一组里的题会放在一起比较。'),
           editorField('每组取前几名', make('input', { class: 'fr-input', type: 'number', min: '1', max: '20', step: '1', 'data-editor': 'perGroupTake', value: draft.perGroup.take || 1 }),
-            '允许 1–20。这里决定每个分组保底取几条；排序方向对“模块内用时排名”同样按用时多少理解，1 表示最慢。'),
+            '允许 1–20。每组最多选这么多题，合并后仍受总题数上限限制。'),
         ));
       }
       form.appendChild(groupSection);
@@ -1286,7 +1301,8 @@
     if (action === 'copy-numbers') {
       const res = state.results.get(control.getAttribute('data-rule-id'));
       if (res && res.questions && res.questions.length) {
-        copyWithFallback(res.questions.map((q) => q.number).join('、')).then((ok) => notify(ok ? '展示题号已复制。' : '复制失败，请手动选择题号。'));
+        const numbers = listSections(res.questions, state.dataset).flatMap(([, items]) => items.map((q) => q.number));
+        copyWithFallback(numbers.join('、')).then((ok) => notify(ok ? '展示题号已复制。' : '复制失败，请手动选择题号。'));
       }
       return;
     }

@@ -2,7 +2,7 @@
 // @name         FoxBili助手
 // @namespace    local.foxbili.assistant
 // @author       zeemood
-// @version      2.0.0-dev.17
+// @version      2.0.0-dev.18
 // @description  FoxBili助手：悬浮按钮、题目纯文本/图片复制与 AI 侧栏联动、六面体展开图 3D 折叠、隐藏解析视频、专注模式、划词查词（触屏选中后点按查词）、生词本、题目收藏、精简试卷打印、复盘报告、会员模考报告入口
 // @updateURL    https://zws.im/%F3%A0%81%BA%F3%A0%81%AE%F3%A0%81%B4%F3%A0%81%AA%F3%A0%81%AC%E2%80%8C%F3%A0%81%A7
 // @downloadURL  https://zws.im/%F3%A0%81%BA%F3%A0%81%AE%F3%A0%81%B4%F3%A0%81%AA%F3%A0%81%AC%E2%80%8C%F3%A0%81%A7
@@ -65,7 +65,7 @@
         return String(GM_info.script.version);
       }
     } catch (err) { /* 使用内置版本号兜底 */ }
-    return '2.0.0-dev.17';
+    return '2.0.0-dev.18';
   })();
   // 开发版统一检查 develop 分支，使用 SemVer 预发布号区分开发构建与正式版本。
   const UPDATE_SCRIPT_URL = 'https://zws.im/%F3%A0%81%BA%F3%A0%81%AE%F3%A0%81%B4%F3%A0%81%AA%F3%A0%81%AC%E2%80%8C%F3%A0%81%A7';
@@ -882,7 +882,7 @@
             <li>从篡改猴打开「FoxBili 菜单管理」，逐项勾选要显示的入口。隐藏不会关闭功能，点「恢复默认」可重新显示全部。</li>
             <li>功能菜单加宽到 250px，移除标题旁的绿色圆点。</li>
             <li>优化平板手写描边，支持在练习页与解析页恢复同卷草稿；可选 WebDAV 草稿同步默认关闭。</li>
-             <li><strong>2.0.0-dev.17（2026-12-31）</strong>：新增「手动同步 FoxBili 数据到 WebDAV」入口；草稿停笔后只保存本地，退出专注模式时再后台同步；复盘用时筛选改为按答题时间的秒差计算。</li>
+             <li><strong>2.0.0-dev.18（2026-12-31）</strong>：在 FoxBili 悬浮球菜单新增「同步专注模式草稿」入口；草稿停笔后只保存本地，退出专注模式时再后台同步；复盘用时筛选改为按答题时间的秒差计算。</li>
              <li>复盘、打印和收藏可筛选错题与未做题；复盘切换范围保留作答进度。</li>
             <li>专注模式支持全屏和双行工具栏，修复原生交卷按钮识别，保留官方确认流程。</li>
           </ul>
@@ -1026,10 +1026,14 @@
             <span class="fa-feature-name">试卷打印</span>
             <span class="fa-chevron" aria-hidden="true">›</span>
           </button>
-          <button class="fa-feature-row fa-action" type="button" data-action="webdav" data-title="打开 WebDAV 设置">
-            <span class="fa-feature-name">WebDAV设置</span>
-            <span class="fa-chevron" aria-hidden="true">›</span>
-          </button>
+           <button class="fa-feature-row fa-action" type="button" data-action="webdav" data-title="打开 WebDAV 设置">
+             <span class="fa-feature-name">WebDAV设置</span>
+             <span class="fa-chevron" aria-hidden="true">›</span>
+           </button>
+           <button class="fa-feature-row fa-action" type="button" data-action="draft-sync" data-title="同步专注模式草稿">
+             <span class="fa-feature-name">同步专注模式草稿</span>
+             <span class="fa-chevron" aria-hidden="true">↻</span>
+           </button>
           <button class="fa-feature-row fa-action" type="button" data-action="notice" aria-label="使用须知（查看使用风险、免责声明与开源协议）" data-title="使用须知">
             <span class="fa-feature-name">使用须知</span>
             <span class="fa-chevron" aria-hidden="true">›</span>
@@ -1098,6 +1102,10 @@
       const module = moduleApi('webdav');
       closePanel();
       if (module && typeof module.openSettings === 'function') module.openSettings();
+    });
+    panel.querySelector('[data-action="draft-sync"]').addEventListener('click', async () => {
+      closePanel();
+      await openManualSync();
     });
     panel.querySelector('[data-action="notice"]').addEventListener('click', openNoticeModal);
     const updateButton = panel.querySelector('[data-action="update"]');
@@ -1306,10 +1314,7 @@
     shadow.appendChild(root);
     createFab();
     document.body.appendChild(host);
-    if (typeof GM_registerMenuCommand === 'function') {
-      GM_registerMenuCommand('FoxBili 菜单管理', openMenuManager);
-      GM_registerMenuCommand('手动同步 FoxBili 数据到 WebDAV', openManualSync);
-    }
+    if (typeof GM_registerMenuCommand === 'function') GM_registerMenuCommand('FoxBili 菜单管理', openMenuManager);
     applySnappedPosition(false);
 
     window.addEventListener('resize', handleViewportChange, { passive: true });

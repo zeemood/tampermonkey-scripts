@@ -389,6 +389,9 @@
 
 .fa-action:disabled .fa-chevron { color: #c6cdd6; }
 
+.fa-member-hint { flex: none; font-size: 12px; color: #74808e; }
+.fa-member-hint:empty { display: none; }
+
 .fa-chevron {
   flex: none;
   color: #98a2ad;
@@ -572,10 +575,58 @@ button.fa-switch:disabled[aria-checked="true"] { background: #91dec2; }
 }
 
 .fa-notice-content { min-height:0; overflow-y:auto; overscroll-behavior:contain; }
-.fa-notice-changelog { max-height:min(10rem, 24vh); overflow-y:auto; overscroll-behavior:contain; padding:8px 12px; margin:0 0 12px; border:1px solid #d9e9e1; border-radius:10px; background:#f6faf8; font-size:13px; scrollbar-width:thin; }
-.fa-notice-changelog h3 { margin:0; font-size:15px; }
-.fa-notice-changelog ul { margin:4px 0; padding-left:20px; }
-.fa-notice-changelog li + li { margin-top:4px; }
+.fa-notice-changelog {
+  max-height: min(14rem, 30vh);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  padding: 10px 14px;
+  margin-bottom: 12px;
+  border: 1px solid #d9e9e1;
+  border-radius: 10px;
+  background: #f6faf8;
+  color: #40544c;
+  font-size: 13px;
+  line-height: 1.6;
+}
+.fa-notice-changelog h3 { margin: 0; color: #1f332d; font-size: 15px; }
+.fa-changelog-timeline { margin: 8px 0 0; padding: 0; list-style: none; }
+.fa-changelog-timeline li { position: relative; padding-left: 20px; }
+.fa-changelog-timeline li:not(:last-child) { padding-bottom: 14px; }
+.fa-changelog-timeline li:not(:last-child)::before {
+  content: "";
+  position: absolute;
+  top: 10px;
+  bottom: -10px;
+  left: 5px;
+  width: 2px;
+  background: #c6dfd4;
+}
+.fa-changelog-timeline li::after {
+  content: "";
+  position: absolute;
+  top: 5px;
+  left: 1px;
+  width: 10px;
+  height: 10px;
+  border: 2px solid #8fbbaa;
+  border-radius: 50%;
+  background: #f6faf8;
+}
+.fa-changelog-timeline li:first-child::after { background: #00875f; border-color: #00875f; }
+.fa-changelog-timeline h4 {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 10px;
+  margin: 0;
+  color: #1f332d;
+  font-size: 14px;
+  line-height: 20px;
+}
+.fa-changelog-timeline li:first-child h4 { color: #006b4c; }
+.fa-changelog-timeline time { color: #5b7067; font-size: 12px; font-weight: 400; }
+.fa-changelog-timeline p { margin: 3px 0 0; }
 .fa-notice-head {
   display: flex;
   flex: 0 0 auto;

@@ -2,7 +2,7 @@
 // @name         FoxBili助手
 // @namespace    local.foxbili.assistant
 // @author       zeemood
-// @version      2.0.0-dev.18
+// @version      2.0.0-dev.19
 // @description  FoxBili助手：悬浮按钮、题目纯文本/图片复制与 AI 侧栏联动、六面体展开图 3D 折叠、隐藏解析视频、专注模式、划词查词（触屏选中后点按查词）、生词本、题目收藏、精简试卷打印、复盘报告、会员模考报告入口
 // @updateURL    https://zws.im/%F3%A0%81%BA%F3%A0%81%AE%F3%A0%81%B4%F3%A0%81%AA%F3%A0%81%AC%E2%80%8C%F3%A0%81%A7
 // @downloadURL  https://zws.im/%F3%A0%81%BA%F3%A0%81%AE%F3%A0%81%B4%F3%A0%81%AA%F3%A0%81%AC%E2%80%8C%F3%A0%81%A7
@@ -65,7 +65,7 @@
         return String(GM_info.script.version);
       }
     } catch (err) { /* 使用内置版本号兜底 */ }
-    return '2.0.0-dev.18';
+    return '2.0.0-dev.19';
   })();
   // 开发版统一检查 develop 分支，使用 SemVer 预发布号区分开发构建与正式版本。
   const UPDATE_SCRIPT_URL = 'https://zws.im/%F3%A0%81%BA%F3%A0%81%AE%F3%A0%81%B4%F3%A0%81%AA%F3%A0%81%AC%E2%80%8C%F3%A0%81%A7';
@@ -312,6 +312,8 @@
   let suppressClickTimer = 0;
   let snapTimer = 0;
   let menuAvailabilityTimer = 0;
+  let memberReportCheck = null;
+  let memberReportUnsubscribe = null;
   let noticeLayer = null;
   let noticeReturnFocus = null;
   let updateLayer = null;
@@ -426,9 +428,9 @@
     const solution = /\/ti\/exam\/solution\//.test(location.pathname);
     let reviewKey = null;
     if (solution) {
-      const review = moduleApi('reviewReport');
-      if (review && typeof review.extractExerciseKey === 'function') {
-        try { reviewKey = review.extractExerciseKey(location.href); } catch (err) { reviewKey = null; }
+      const extractKey = moduleApi('reviewCore')?.parseExerciseKey || moduleApi('reviewReport')?.extractExerciseKey;
+      if (extractKey) {
+        try { reviewKey = extractKey(location.href); } catch (err) { reviewKey = null; }
       }
     }
     const questions = hasQuestionDom();
@@ -439,6 +441,41 @@
       focus: onFocusPracticePage() || questions,
       reviewKey,
     };
+  }
+
+  // 每次打开菜单或切换试卷时校验一次，避免菜单轮询重复请求会员接口。
+  function memberReportAvailability(control, snapshot) {
+    const tools = moduleApi('examScoreTools');
+    const key = snapshot.reviewKey;
+    if (!key || control.hidden) {
+      memberReportCheck = null;
+      return { available: false, reason: '仅在模考解析页可用' };
+    }
+    if (!tools || typeof tools.checkXingceMembership !== 'function') {
+      return { available: false, reason: '会员模考报告模块未加载' };
+    }
+    if (memberReportCheck?.key !== key) {
+      const check = { key, status: 'pending' };
+      memberReportCheck = check;
+      tools.checkXingceMembership().then(member => {
+        check.status = member ? 'member' : 'nonmember';
+      }).catch(() => {
+        check.status = 'error';
+      }).finally(() => {
+        if (memberReportCheck === check) updateMenuAvailability();
+      });
+    }
+    switch (memberReportCheck.status) {
+      case 'pending': return { available: false, reason: '正在查询行测会员状态…', hint: '查询中…' };
+      case 'nonmember': return { available: false, reason: '当前账号不是行测会员', hint: '不是行测会员' };
+      case 'error': return { available: false, reason: '无法确认行测会员状态，请检查登录后重新打开菜单', hint: '查询失败' };
+    }
+    if (tools.getMemberReportUrl()) return { available: true };
+    if (tools._state.error) return { available: false, reason: '本场报告读取失败', hint: '读取失败' };
+    if (tools._state.key !== key || tools._state.loading) {
+      return { available: false, reason: '正在读取会员模考报告链接…', hint: '读取中…' };
+    }
+    return { available: false, reason: '本场没有会员模考报告链接', hint: '本场无报告' };
   }
 
   function availabilityForMenuControl(control, snapshot) {
@@ -469,6 +506,7 @@
       if (!moduleApi('reviewReport')) return unavailable('复盘报告模块未加载');
       return snapshot.reviewKey ? available : unavailable('仅在解析页可用');
     }
+    if (action === 'member-report') return memberReportAvailability(control, snapshot);
     if (action === 'focus-practice') {
       if (!moduleApi('focusPractice')) return unavailable('专注模式模块未加载');
       return snapshot.focus ? available : unavailable('当前页面没有可专注练习的题目');
@@ -491,6 +529,11 @@
       if (!row) return;
       const state = availabilityForMenuControl(control, snapshot);
       const enabled = state.available;
+      if (control.dataset.action === 'member-report') {
+        const hint = control.querySelector('.fa-member-hint');
+        if (hint.textContent !== (state.hint || '')) hint.textContent = state.hint || '';
+        control.querySelector('.fa-chevron').hidden = !!state.hint;
+      }
       control.disabled = !enabled;
       control.setAttribute('aria-disabled', String(!enabled));
       row.classList.toggle('is-disabled', !enabled);
@@ -507,6 +550,7 @@
 
   function startMenuAvailabilityWatch() {
     if (menuAvailabilityTimer) clearInterval(menuAvailabilityTimer);
+    memberReportUnsubscribe = moduleApi('examScoreTools')?.subscribe?.(updateMenuAvailability);
     updateMenuAvailability();
     menuAvailabilityTimer = setInterval(() => {
       if (!panelOpen || !panel) return;
@@ -515,6 +559,9 @@
   }
 
   function stopMenuAvailabilityWatch() {
+    memberReportCheck = null;
+    memberReportUnsubscribe?.();
+    memberReportUnsubscribe = null;
     if (!menuAvailabilityTimer) return;
     clearInterval(menuAvailabilityTimer);
     menuAvailabilityTimer = 0;
@@ -878,14 +925,25 @@
         </div>
         <section class="fa-notice-changelog" tabindex="0" aria-labelledby="fa-changelog-title">
           <h3 id="fa-changelog-title">更新日志</h3>
-          <ul>
-            <li>从篡改猴打开「FoxBili 菜单管理」，逐项勾选要显示的入口。隐藏不会关闭功能，点「恢复默认」可重新显示全部。</li>
-            <li>功能菜单加宽到 250px，移除标题旁的绿色圆点。</li>
-            <li>优化平板手写描边，支持在练习页与解析页恢复同卷草稿；可选 WebDAV 草稿同步默认关闭。</li>
-             <li><strong>2.0.0-dev.18（2026-12-31）</strong>：在 FoxBili 悬浮球菜单新增「同步专注模式草稿」入口；草稿停笔后只保存本地，退出专注模式时再后台同步；复盘用时筛选改为按答题时间的秒差计算。</li>
-             <li>复盘、打印和收藏可筛选错题与未做题；复盘切换范围保留作答进度。</li>
-            <li>专注模式支持全屏和双行工具栏，修复原生交卷按钮识别，保留官方确认流程。</li>
-          </ul>
+          <ol class="fa-changelog-timeline">
+            <li>
+              <h4>2.0.0-dev.19 <time datetime="2026-12-31">2026-12-31</time></h4>
+              <p>悬浮球菜单恢复「会员模考报告」入口。行测会员可在解析页打开本场报告，非会员会看到禁用提示。</p>
+              <p>「使用须知」中的更新日志改为时间线，最新版本排在最前。</p>
+            </li>
+            <li>
+              <h4>2.0.0-dev.18 <time datetime="2026-12-31">2026-12-31</time></h4>
+              <p>悬浮球菜单新增「同步专注模式草稿」。停笔后草稿仅保存在本地，启用同步后，退出专注模式时会在后台同步。</p>
+              <p>复盘支持按单题用时与所在模块全站平均每题用时的秒差筛选。</p>
+            </li>
+            <li>
+              <h4>2.0.0-dev.16 <time datetime="2026-12-29">2026-12-29</time></h4>
+              <p>加宽功能菜单。可在篡改猴的「FoxBili 菜单管理」中隐藏入口或「恢复默认」，隐藏入口不影响功能。</p>
+              <p>专注模式支持全屏和双行工具栏，优化平板手写，修复交卷按钮识别问题。</p>
+              <p>练习页和解析页可恢复同卷草稿，WebDAV 草稿同步默认关闭。</p>
+              <p>复盘、打印和收藏支持筛选错题与未做题，复盘切换范围时保留作答进度。</p>
+            </li>
+          </ol>
         </section>
         <div class="fa-notice-body" tabindex="0">
           <ul class="fa-notice-points">
@@ -1018,6 +1076,11 @@
             <span class="fa-feature-name">复盘报告</span>
             <span class="fa-chevron" aria-hidden="true">›</span>
           </button>
+          <button class="fa-feature-row fa-action" type="button" data-action="member-report" data-title="打开本场会员模考报告" disabled>
+            <span class="fa-feature-name">会员模考报告</span>
+            <span class="fa-member-hint"></span>
+            <span class="fa-chevron" aria-hidden="true">↗</span>
+          </button>
           <button class="fa-feature-row fa-action" type="button" data-action="focus-practice" data-title="打开专注模式">
             <span class="fa-feature-name">专注模式</span>
             <span class="fa-chevron" aria-hidden="true">›</span>
@@ -1092,6 +1155,11 @@
       const module = moduleApi('reviewReport');
       closePanel();
       if (module && typeof module.open === 'function') module.open();
+    });
+    panel.querySelector('[data-action="member-report"]').addEventListener('click', (event) => {
+      // 路由可能在两次菜单刷新之间切换，点击时再次核对当前场次。
+      if (!memberReportAvailability(event.currentTarget, menuAvailabilitySnapshot()).available) return;
+      if (moduleApi('examScoreTools').openMemberReport()) closePanel();
     });
     panel.querySelector('[data-action="focus-practice"]').addEventListener('click', () => {
       const module = moduleApi('focusPractice');

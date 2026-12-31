@@ -15,7 +15,7 @@
 })(typeof globalThis !== 'undefined' ? globalThis : this, function (root, core) {
   'use strict';
 
-  // 只读取当前套题报告中的“会员模考报告”入口，不请求或改写任何分数接口。
+  // 会员身份取自当前登录账号，跳转地址只取自本场官方报告。
   const options = { fetch: null };
   const state = { loading: false, error: null, key: null, memberUrl: null };
   const listeners = new Set();
@@ -99,6 +99,19 @@
   function currentKey() {
     const document = doc();
     return core && document && document.location ? core.parseExerciseKey(document.location.href) : null;
+  }
+
+  async function checkXingceMembership() {
+    const contextId = root.crypto.randomUUID().replace(/-/g, '');
+    const payload = await requestJson('https://ke.fenbi.com/api/v3/members/home_members' +
+      '?types=1,2,4,5,11&app=web&kav=100&av=121&hav=100&version=3.0.0.0&client_context_id=' + contextId);
+    const data = payload && payload.data;
+    if (!data || typeof data !== 'object' || (payload.code != null && ![0, 1].includes(Number(payload.code)))) {
+      throw new Error('无法读取会员信息');
+    }
+    const xingce = Object.values(data).find(item => item && item.memberType === 2);
+    if (!xingce || typeof xingce.member !== 'boolean') throw new Error('缺少行测会员状态');
+    return xingce.member;
   }
 
   function fetchReport(key, force) {
@@ -201,7 +214,7 @@
   }
 
   function getMemberReportUrl() {
-    return state.memberUrl || null;
+    return state.key === currentKey() ? state.memberUrl : null;
   }
 
   function openMemberReport() {
@@ -219,7 +232,7 @@
 
   return {
     configure, start, stop, refresh, subscribe, onChange: subscribe,
-    getMemberReportUrl, openMemberReport, buildReportUrl,
+    checkXingceMembership, getMemberReportUrl, openMemberReport, buildReportUrl,
     _state: state,
   };
 });

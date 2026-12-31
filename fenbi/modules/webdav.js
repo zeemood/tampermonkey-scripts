@@ -319,6 +319,17 @@
     document.documentElement.appendChild(settingsHost);
   }
 
+  async function syncAllData(options = {}) {
+    const cfg = getConfig(true);
+    if (!isConfigured(cfg)) return { ok: false, conflict: false, message: '请先配置 WebDAV', counts: {} };
+    const focus = globalThis.__FoxBiliAssistantModules?.focusPractice;
+    if (focus && typeof focus.syncDraftOnExit === 'function') {
+      const result = await focus.syncDraftOnExit(null);
+      return { ...result, counts: { drafts: result.ok ? 1 : 0 } };
+    }
+    return { ok: true, conflict: false, message: '同步完成', counts: {} };
+  }
+
   function openSettings() {
     closeSettings();
     ensureSettingsHost();
@@ -446,6 +457,7 @@
     ensureDirectory,
     readFile,
     writeFile,
+    syncAllData,
     testConnection,
     openSettings,
     closeSettings,

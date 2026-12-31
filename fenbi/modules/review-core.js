@@ -28,7 +28,8 @@
     moduleAccuracy: { label: '我的模块正确率（%）', type: 'number' },
     moduleAvgTime: { label: '全站模块平均用时（秒）', type: 'number' },
     moduleAvgPerQuestion: { label: '全站模块平均每题用时（秒）', type: 'number' },
-    timeVsModuleAvg: { label: '我的用时 ÷ 全站模块单题平均用时', type: 'number' },
+    // Keep the key for saved-rule compatibility. Its value is now a seconds delta.
+    timeVsModuleAvg: { label: '比模块平均用时（秒）', type: 'number' },
     moduleTimeRank: { label: '模块内用时排名', type: 'number' },
     timeShare: { label: '用时占全卷（%）', type: 'number' },
   };
@@ -359,7 +360,7 @@
       q.moduleAvgTime = module ? module.cohortAvgTimeSec : null;
       q.moduleAvgPerQuestion = module ? module.avgPerQuestionSec : null;
       q.timeVsModuleAvg = q.userTimeSec !== null && q.userTimeSec > 0 && q.moduleAvgPerQuestion !== null && q.moduleAvgPerQuestion > 0
-        ? q.userTimeSec / q.moduleAvgPerQuestion : null;
+        ? q.userTimeSec - q.moduleAvgPerQuestion : null;
       q.timeShare = totalQuestionTime > 0 && q.userTimeSec !== null ? (q.userTimeSec / totalQuestionTime) * 100 : null;
     }
 
@@ -423,15 +424,15 @@
         sort: { field: 'siteAccuracy', direction: 'asc' }, limit: 12, perGroup: null,
       },
       {
-        id: 'slowCorrect', name: '会，但做得慢', description: '答对，且用时达到全站模块单题平均用时的 1.5 倍。需要模考全站数据。',
+        id: 'slowCorrect', name: '会，但做得慢', description: '答对，且比本模块全站平均每题用时多 30 秒以上。需要模考全站数据。',
         kind: 'list', enabled: true,
-        filter: { logic: 'and', conditions: [{ field: 'result', op: 'eq', value: 'correct' }, { field: 'timeVsModuleAvg', op: 'gte', value: 1.5 }] },
+        filter: { logic: 'and', conditions: [{ field: 'result', op: 'eq', value: 'correct' }, { field: 'timeVsModuleAvg', op: 'gte', value: 30 }] },
         sort: { field: 'timeVsModuleAvg', direction: 'desc' }, limit: 12, perGroup: null,
       },
       {
-        id: 'rushedWrong', name: '做得快却错了', description: '答错，用时不到全站模块单题平均用时的 0.7 倍。检查审题、粗心或基础不牢。需要模考全站数据。',
+        id: 'rushedWrong', name: '做得快却错了', description: '答错，且比本模块全站平均每题用时少 20 秒以上。检查审题、粗心或基础不牢。需要模考全站数据。',
         kind: 'list', enabled: true,
-        filter: { logic: 'and', conditions: [{ field: 'result', op: 'eq', value: 'wrong' }, { field: 'timeVsModuleAvg', op: 'lte', value: 0.7 }] },
+        filter: { logic: 'and', conditions: [{ field: 'result', op: 'eq', value: 'wrong' }, { field: 'timeVsModuleAvg', op: 'lte', value: -20 }] },
         sort: { field: 'timeVsModuleAvg', direction: 'asc' }, limit: 12, perGroup: null,
       },
       {

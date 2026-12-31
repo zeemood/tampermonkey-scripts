@@ -815,8 +815,8 @@
 
   function queueDraftSync(delay = 2500) {
     if (!active?.draftOwner) return;
-    clearTimeout(active.syncTimer);
-    active.syncTimer = setTimeout(syncDraftPaper, delay);
+    // 停笔只保留本地记录；同步由退出流程或显式手动入口触发。
+    active.draftSyncPending = true;
   }
 
   function cloudStrokes(record) {
@@ -974,6 +974,48 @@
     if (!active) return;
     try { saveSession(); } catch (err) { /* 忽略 */ }
     try { flushDraftSaves(); } catch (err) { /* 忽略 */ }
+  }
+
+  function compareDraftRemote(sessionSnapshot) {
+    const snapshot = sessionSnapshot || active;
+    if (!snapshot) return { status: 'clean', local: null, remote: null };
+    const local = snapshot.local || snapshot.draft || null;
+    const remote = snapshot.remote || null;
+    if (!local && !remote) return { status: 'clean', local, remote };
+    if (!remote) return { status: 'upload', local, remote };
+    if (!local) return { status: 'download', local, remote };
+    if (local.rev && remote.rev === local.rev) return { status: 'clean', local, remote };
+    if (local.base && remote.rev === local.base) return { status: 'upload', local, remote };
+    return { status: 'conflict', local, remote };
+  }
+
+  function applyDraftSyncChoice(snapshot, choice) {
+    const result = compareDraftRemote(snapshot);
+    if (choice === 'cancel') return { ok: false, cancelled: true, ...result };
+    if (choice !== 'local' && choice !== 'remote') return { ok: false, ...result };
+    if (choice === 'local' && result.local && result.remote) {
+      result.remote.rev = result.local.rev;
+      result.remote.strokes = result.local.strokes;
+    } else if (choice === 'remote' && result.remote && result.local) {
+      result.local.rev = result.remote.rev;
+      result.local.base = result.remote.rev;
+      result.local.strokes = result.remote.strokes;
+    }
+    return { ok: true, choice, ...compareDraftRemote(snapshot) };
+  }
+
+  async function syncDraftOnExit(session) {
+    if (!session) return { ok: false, conflict: false, message: '没有可同步的草稿' };
+    if (active === session) {
+      try { flushDraftSaves(); } catch (err) { return { ok: false, conflict: false, message: '草稿本地保存失败' }; }
+    }
+    if (!session.draftOwner) return { ok: true, conflict: false, message: '未配置草稿同步' };
+    try {
+      await syncDraftPaper();
+      return { ok: !session.syncMessage, conflict: /冲突/.test(session.syncMessage || ''), message: session.syncMessage || '草稿同步完成' };
+    } catch (err) {
+      return { ok: false, conflict: false, message: '草稿同步失败' };
+    }
   }
 
   function scheduleDraftSave(layer) {
@@ -3158,6 +3200,7 @@
     const current = active;
     if (!current) return;
     try { persistNow(); } catch (err) { /* 忽略 */ }
+    void syncDraftOnExit(current);
     if (current.draftResizeObserver) {
       try { current.draftResizeObserver.disconnect(); } catch (err) { /* 忽略 */ }
     }
@@ -3302,5 +3345,8 @@
     open,
     close,
     isOpen,
+    syncDraftOnExit,
+    compareDraftRemote,
+    applyDraftSyncChoice,
   };
 })();

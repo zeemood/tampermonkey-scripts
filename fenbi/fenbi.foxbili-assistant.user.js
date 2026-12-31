@@ -2,7 +2,7 @@
 // @name         FoxBili助手
 // @namespace    local.foxbili.assistant
 // @author       zeemood
-// @version      2.0.0-dev.16
+// @version      2.0.0-dev.17
 // @description  FoxBili助手：悬浮按钮、题目纯文本/图片复制与 AI 侧栏联动、六面体展开图 3D 折叠、隐藏解析视频、专注模式、划词查词（触屏选中后点按查词）、生词本、题目收藏、精简试卷打印、复盘报告、会员模考报告入口
 // @updateURL    https://zws.im/%F3%A0%81%BA%F3%A0%81%AE%F3%A0%81%B4%F3%A0%81%AA%F3%A0%81%AC%E2%80%8C%F3%A0%81%A7
 // @downloadURL  https://zws.im/%F3%A0%81%BA%F3%A0%81%AE%F3%A0%81%B4%F3%A0%81%AA%F3%A0%81%AC%E2%80%8C%F3%A0%81%A7
@@ -65,7 +65,7 @@
         return String(GM_info.script.version);
       }
     } catch (err) { /* 使用内置版本号兜底 */ }
-    return '2.0.0-dev.16';
+    return '2.0.0-dev.17';
   })();
   // 开发版统一检查 develop 分支，使用 SemVer 预发布号区分开发构建与正式版本。
   const UPDATE_SCRIPT_URL = 'https://zws.im/%F3%A0%81%BA%F3%A0%81%AE%F3%A0%81%B4%F3%A0%81%AA%F3%A0%81%AC%E2%80%8C%F3%A0%81%A7';
@@ -278,6 +278,18 @@
       console.warn('[FoxBili助手] 划词查词模块加载失败', err);
       return false;
     }
+  }
+
+  async function openManualSync() {
+    const module = moduleApi('webdav');
+    const cfg = module?.getConfig?.(true) || {};
+    if (!cfg.url || !cfg.username || !module?.syncAllData) {
+      window.alert('请先配置 WebDAV');
+      return { ok: false, message: '请先配置 WebDAV' };
+    }
+    const result = await module.syncAllData({});
+    if (result?.message) window.alert(result.message);
+    return result;
   }
 
   function configureWebdav() {
@@ -1293,7 +1305,10 @@
     shadow.appendChild(root);
     createFab();
     document.body.appendChild(host);
-    if (typeof GM_registerMenuCommand === 'function') GM_registerMenuCommand('FoxBili 菜单管理', openMenuManager);
+    if (typeof GM_registerMenuCommand === 'function') {
+      GM_registerMenuCommand('FoxBili 菜单管理', openMenuManager);
+      GM_registerMenuCommand('手动同步 FoxBili 数据到 WebDAV', openManualSync);
+    }
     applySnappedPosition(false);
 
     window.addEventListener('resize', handleViewportChange, { passive: true });

@@ -24,7 +24,7 @@
   };
   const LIST_SORT_LABELS = {
     number: '题号', siteAccuracy: '全站正确率', timeSec: '我的用时', moduleTimeRank: '模块内用时排名（1 = 最慢）',
-    timeVsModuleAvg: '相对全站平均用时', timeShare: '用时占全卷', moduleAccuracy: '我的模块正确率',
+    timeVsModuleAvg: '比模块平均用时', timeShare: '用时占全卷', moduleAccuracy: '我的模块正确率',
   };
   const FIELD_HINTS = {
     result: '按你的作答结果筛选：答对、答错或未答。',
@@ -36,7 +36,7 @@
     moduleAccuracy: '你在该题所属大模块中的整体正确率。',
     moduleAvgTime: '同场模考的全站考生在该模块的平均总用时（秒），仅会员模考可用。',
     moduleAvgPerQuestion: '同场模考的全站考生在该模块的平均每题用时（秒），仅会员模考可用。',
-    timeVsModuleAvg: '我的用时 ÷ 全站模块平均每题用时。大于 1 表示偏慢，例如 1.5 表示比全站平均慢 50%。',
+    timeVsModuleAvg: '你的用时减去本模块全站平均每题用时。正数表示偏慢，负数表示偏快，单位是秒。',
     moduleTimeRank: '把本模块题目按你的用时从长到短排名；1 表示本模块最耗时的题。',
     timeShare: '这道题的用时占本场总用时的百分比。',
   };
@@ -126,6 +126,23 @@
 
   function clone(value) { return JSON.parse(JSON.stringify(value)); }
 
+  // The first version of the built-in time rules used a ratio. Migrate those
+  // untouched built-ins when they are found in browser storage so the new
+  // seconds-based meaning does not reinterpret 1.5 and 0.7 as seconds.
+  function migrateLegacyTimeRule(rule) {
+    if (!rule || !rule.filter || !Array.isArray(rule.filter.conditions)) return rule;
+    const condition = rule.filter.conditions.find((item) => item && item.field === 'timeVsModuleAvg');
+    if (rule.id === 'slowCorrect' && condition && Number(condition.value) === 1.5 && String(rule.description || '').includes('1.5 倍')) {
+      condition.value = 30;
+      rule.description = '答对，且比本模块全站平均每题用时多 30 秒以上。需要模考全站数据。';
+    }
+    if (rule.id === 'rushedWrong' && condition && Number(condition.value) === 0.7 && String(rule.description || '').includes('0.7 倍')) {
+      condition.value = -20;
+      rule.description = '答错，且比本模块全站平均每题用时少 20 秒以上。检查审题、粗心或基础不牢。需要模考全站数据。';
+    }
+    return rule;
+  }
+
   function loadRules() {
     let parsed = null;
     try {
@@ -138,7 +155,7 @@
     const normalized = [];
     for (const raw of list.slice(0, 200)) {
       try {
-        const rule = core.normalizeTemplate(raw);
+        const rule = migrateLegacyTimeRule(core.normalizeTemplate(raw));
         if (used.has(rule.id)) rule.id = core.makeTemplateId(used);
         used.add(rule.id);
         normalized.push(rule);
@@ -569,7 +586,7 @@
   }
 
   function emptyRuleText(dataset, rule) {
-    if (isMemberDependent(rule) && !hasCohortTime(dataset)) return '这条规则依赖会员模考报告的全站平均用时，本场没有可用数据。';
+    if (isMemberDependent(rule) && !hasCohortTime(dataset)) return '这条规则依赖模块全站平均用时，本场没有可用数据。';
     return '当前条件下没有命中的题目。';
   }
 
@@ -682,9 +699,9 @@
     if (dataset.metaError) {
       frag.appendChild(make('div', { class: 'fr-notice' }, `全站单题正确率未取到${dataset.metaError ? `（${dataset.metaError}）` : ''}，依赖全站正确率的规则可能没有结果。`));
     }
-    if (dataset.memberAvailable && !dataset.member.loaded) {
-      const extra = dataset.memberError ? `：${dataset.memberError}` : '';
-      frag.appendChild(make('div', { class: 'fr-notice' }, `会员模考报告未取到${extra}。全站模块平均用时和依赖它的规则暂不可用；你的用时与模块统计不受影响。`));
+    if (!cohortTime) {
+      const extra = dataset.memberError ? `（${dataset.memberError}）` : '';
+      frag.appendChild(make('div', { class: 'fr-notice' }, `该套卷无法获取模块全站平均用时${extra}。依赖模块平均用时的规则暂不可用；你的用时与模块统计不受影响。`));
     }
     const toolbar = make('div', { class: 'fr-toolbar' },
       make('div', { class: 'fr-toolbar-note', text: `数据源：官方报告 + 作答记录${dataset.metaError ? '' : ' + 全站正确率'}${dataset.member.loaded ? ' + 会员模考报告' : ''}。规则保存在当前浏览器。` }),

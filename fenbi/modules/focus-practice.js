@@ -2321,6 +2321,7 @@
     if (!layer) return;
     layer.canvas.removeEventListener('pointerdown', layer.onDown);
     layer.canvas.removeEventListener('pointermove', layer.onMove);
+    layer.canvas.removeEventListener('pointerrawupdate', layer.onRawMove);
     layer.canvas.removeEventListener('pointerup', layer.onEnd);
     layer.canvas.removeEventListener('pointercancel', layer.onEnd);
     layer.canvas.removeEventListener('lostpointercapture', layer.onEnd);
@@ -2382,9 +2383,16 @@
       };
       layer.onDown = (event) => onDraftPointerDown(layer, event);
       layer.onMove = (event) => onDraftPointerMove(layer, event);
+      // Huawei tablet browsers can deliver pen pointermove one frame late.
+      // pointerrawupdate is earlier in the pen pipeline. Keep pointermove as
+      // the fallback and let the existing point de-duplication handle overlap.
+      layer.onRawMove = (event) => {
+        if (event.pointerType === 'pen') onDraftPointerMove(layer, event);
+      };
       layer.onEnd = (event) => onDraftPointerEnd(layer, event);
       canvas.addEventListener('pointerdown', layer.onDown, { passive: false });
       canvas.addEventListener('pointermove', layer.onMove, { passive: false });
+      canvas.addEventListener('pointerrawupdate', layer.onRawMove, { passive: false });
       canvas.addEventListener('pointerup', layer.onEnd);
       canvas.addEventListener('pointercancel', layer.onEnd);
       canvas.addEventListener('lostpointercapture', layer.onEnd);

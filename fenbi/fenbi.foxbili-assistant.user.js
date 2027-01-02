@@ -2,7 +2,7 @@
 // @name         FoxBili助手
 // @namespace    local.foxbili.assistant
 // @author       zeemood
-// @version      2.0.0-dev.19
+// @version      2.0.0-dev.20
 // @description  FoxBili助手：悬浮按钮、题目纯文本/图片复制与 AI 侧栏联动、六面体展开图 3D 折叠、隐藏解析视频、专注模式、划词查词（触屏选中后点按查词）、生词本、题目收藏、精简试卷打印、复盘报告、会员模考报告入口
 // @updateURL    https://zws.im/%F3%A0%81%BA%F3%A0%81%AE%F3%A0%81%B4%F3%A0%81%AA%F3%A0%81%AC%E2%80%8C%F3%A0%81%A7
 // @downloadURL  https://zws.im/%F3%A0%81%BA%F3%A0%81%AE%F3%A0%81%B4%F3%A0%81%AA%F3%A0%81%AC%E2%80%8C%F3%A0%81%A7
@@ -65,7 +65,7 @@
         return String(GM_info.script.version);
       }
     } catch (err) { /* 使用内置版本号兜底 */ }
-    return '2.0.0-dev.19';
+    return '2.0.0-dev.20';
   })();
   // 开发版统一检查 develop 分支，使用 SemVer 预发布号区分开发构建与正式版本。
   const UPDATE_SCRIPT_URL = 'https://zws.im/%F3%A0%81%BA%F3%A0%81%AE%F3%A0%81%B4%F3%A0%81%AA%F3%A0%81%AC%E2%80%8C%F3%A0%81%A7';
@@ -454,22 +454,22 @@
     if (!tools || typeof tools.checkXingceMembership !== 'function') {
       return { available: false, reason: '会员模考报告模块未加载' };
     }
-    if (memberReportCheck?.key !== key) {
-      const check = { key, status: 'pending' };
-      memberReportCheck = check;
-      tools.checkXingceMembership().then(member => {
-        check.status = member ? 'member' : 'nonmember';
-      }).catch(() => {
-        check.status = 'error';
-      }).finally(() => {
-        if (memberReportCheck === check) updateMenuAvailability();
-      });
-    }
-    switch (memberReportCheck.status) {
-      case 'pending': return { available: false, reason: '正在查询行测会员状态…', hint: '查询中…' };
-      case 'nonmember': return { available: false, reason: '当前账号不是行测会员', hint: '不是行测会员' };
-      case 'error': return { available: false, reason: '无法确认行测会员状态，请检查登录后重新打开菜单', hint: '查询失败' };
-    }
+//    if (memberReportCheck?.key !== key) {
+//      const check = { key, status: 'pending' };
+//      memberReportCheck = check;
+//      tools.checkXingceMembership().then(member => {
+//        check.status = member ? 'member' : 'nonmember';
+//      }).catch(() => {
+//        check.status = 'error';
+//      }).finally(() => {
+//        if (memberReportCheck === check) updateMenuAvailability();
+//      });
+//    }
+//    switch (memberReportCheck.status) {
+//      case 'pending': return { available: false, reason: '正在查询行测会员状态…', hint: '查询中…' };
+//      case 'nonmember': return { available: false, reason: '当前账号不是行测会员', hint: '不是行测会员' };
+//      case 'error': return { available: false, reason: '无法确认行测会员状态，请检查登录后重新打开菜单', hint: '查询失败' };
+//    }
     if (tools.getMemberReportUrl()) return { available: true };
     if (tools._state.error) return { available: false, reason: '本场报告读取失败', hint: '读取失败' };
     if (tools._state.key !== key || tools._state.loading) {
